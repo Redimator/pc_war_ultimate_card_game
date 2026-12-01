@@ -4,7 +4,7 @@
 PlayerSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 30
-  productGUID: 1ab40e2adfe866f4fa435c679b34f537
+  productGUID: c6d4b2a4f69b7f545a1a7726749acd3c
   AndroidProfiler: 0
   AndroidFilterTouchesWhenObscured: 0
   AndroidEnableSustainedPerformanceMode: 0
@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: DefaultCompany
-  productName: Pc War Game
+  productName: Pc War Ultimate Hardware Card Battle
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
@@ -612,14 +612,14 @@ PlayerSettings:
   editorAssembliesCompatibilityLevel: 1
   m_RenderingPath: 1
   m_MobileRenderingPath: 1
-  metroPackageName: Pc War Game
+  metroPackageName: Pc War Ultimate Hardware Card Battle
   metroPackageVersion: 
   metroCertificatePath: 
   metroCertificatePassword: 
   metroCertificateSubject: 
   metroCertificateIssuer: 
   metroCertificateNotAfter: 0000000000000000
-  metroApplicationDescription: Pc War Game
+  metroApplicationDescription: Pc War Ultimate Hardware Card Battle
   wsaImages: {}
   metroTileShortName: 
   metroTileShowName: 0
@@ -690,10 +690,10 @@ PlayerSettings:
   activeInputHandler: 1
   windowsGamepadBackendHint: 0
   enableDirectStorage: 0
-  cloudProjectId: d8eb1566-dfe2-4408-b3a0-dd39637bc187
+  cloudProjectId: 9f514f0e-c9a7-4258-b9de-6f3294bd2c8c
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
-  projectName: Pc War Game
+  projectName: Pc War Ultimate Hardware Card Battle
   organizationId: redimator-f2650f1a-d098-47cc-b58d-e7897ca3c45a
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0

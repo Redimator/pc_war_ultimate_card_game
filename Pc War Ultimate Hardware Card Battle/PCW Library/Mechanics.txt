@@ -1,0 +1,5 @@
+Mechanics:
+
+- Starting Cards (Randomly provide cards for both competitor)
+- Empty Slots (Player starts by deploying starter cards on the table)
+- 
