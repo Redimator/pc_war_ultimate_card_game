@@ -342,7 +342,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &2572636894675836742
 RectTransform:
   m_ObjectHideFlags: 0
@@ -383,7 +383,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_Color: {r: 0.7588475, g: 0, b: 1, a: 1}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -811,6 +811,8 @@ GameObject:
   - component: {fileID: 693137281404578296}
   - component: {fileID: 3110919543589789922}
   - component: {fileID: 5601125253855067416}
+  - component: {fileID: 5892238413934236006}
+  - component: {fileID: 9149288346145339386}
   m_Layer: 5
   m_Name: CardRoot
   m_TagString: Untagged
@@ -909,6 +911,46 @@ MonoBehaviour:
   m_BlockingMask:
     serializedVersion: 2
     m_Bits: 4294967295
+--- !u!114 &5892238413934236006
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5812069387926722082}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0ba635da979406f43b18116fb8fc29cf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CardView
+  artworkImage: {fileID: 2210898978399896020}
+  nameText: {fileID: 0}
+  hpText: {fileID: 0}
+  damageText: {fileID: 4929454273119807788}
+  defenseText: {fileID: 7305930453913065083}
+  supportIcon: {fileID: 0}
+  data: {fileID: 0}
+  manager: {fileID: 0}
+  currentSlot: {fileID: 0}
+  isPlayer: 0
+  inHand: 0
+  hasAttacked: 0
+  dropAccepted: 0
+  currentHP: 0
+  damageModifier: 0
+  defenseModifier: 0
+--- !u!114 &9149288346145339386
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5812069387926722082}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c2fd78f1300f4404a47a9ee4cd25ac15, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CardDragHandler
 --- !u!1 &5824283218056131141
 GameObject:
   m_ObjectHideFlags: 0
