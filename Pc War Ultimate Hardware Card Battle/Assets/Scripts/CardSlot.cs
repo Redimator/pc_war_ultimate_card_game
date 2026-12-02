@@ -1,32 +1,34 @@
-
 using UnityEngine;
+using UnityEngine.EventSystems;
 
-public class CardSlot : MonoBehaviour
+public class CardSlot : MonoBehaviour, IDropHandler
 {
-    public DraggableCard CurrentCard { get; private set; }
+    public bool isPlayerSlot = true;
 
-    public bool IsOccupied => CurrentCard != null;
-
-    public bool TryPlaceCard(DraggableCard card)
+    public void OnDrop(PointerEventData eventData)
     {
-        if (IsOccupied && CurrentCard != card)
-            return false;
+        GameObject droppedObject = eventData.pointerDrag;
 
-        CurrentCard = card;
+        if (droppedObject == null || !isPlayerSlot)
+            return;
 
-        card.transform.SetParent(transform, false);
+        DraggableCard card = droppedObject.GetComponent<DraggableCard>();
 
-        RectTransform cardRect =
-            card.GetComponent<RectTransform>();
+        if (card == null)
+            return;
 
-        cardRect.anchoredPosition = Vector2.zero;
+        Transform oldSlot = card.parentAfterDrag;
 
-        return true;
-    }
+        DraggableCard otherCard =
+            GetComponentInChildren<DraggableCard>();
 
-    public void RemoveCard(DraggableCard card)
-    {
-        if (CurrentCard == card)
-            CurrentCard = null;
+        if (otherCard != null && otherCard != card)
+        {
+            otherCard.transform.SetParent(oldSlot, false);
+            otherCard.GetComponent<RectTransform>().anchoredPosition =
+                Vector2.zero;
+        }
+
+        card.parentAfterDrag = transform;
     }
 }

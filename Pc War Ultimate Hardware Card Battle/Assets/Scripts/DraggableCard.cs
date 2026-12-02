@@ -1,34 +1,43 @@
 
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 public class DraggableCard : MonoBehaviour,
     IBeginDragHandler, IDragHandler, IEndDragHandler
 {
-    private RectTransform rectTransform;
-    private Canvas canvas;
+    [SerializeField] private Image cardImage;
+    [HideInInspector] public Transform parentAfterDrag;
 
-    private Vector2 originalPosition;
+    private RectTransform rect;
 
     private void Awake()
     {
-        rectTransform = GetComponent<RectTransform>();
-        canvas = GetComponentInParent<Canvas>();
+        rect = GetComponent<RectTransform>();
     }
 
     public void OnBeginDrag(PointerEventData eventData)
     {
-        originalPosition = rectTransform.anchoredPosition;
+        CardSlot slot = transform.parent.GetComponent<CardSlot>();
+
+        if (slot == null || !slot.isPlayerSlot)
+            return;
+        
+        parentAfterDrag = transform.parent;
+        transform.SetParent(transform.root);
+        transform.SetAsLastSibling();
+        cardImage.raycastTarget = false;
     }
 
     public void OnDrag(PointerEventData eventData)
     {
-        rectTransform.anchoredPosition +=
-            eventData.delta / canvas.scaleFactor;
+        rect.position = eventData.position;
     }
 
     public void OnEndDrag(PointerEventData eventData)
     {
-        // Keep the card where it was released.
+        transform.SetParent(parentAfterDrag, false);
+        GetComponent<RectTransform>().anchoredPosition = Vector2.zero;
+        cardImage.raycastTarget = true;
     }
 }
