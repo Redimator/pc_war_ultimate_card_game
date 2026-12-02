@@ -1,3 +1,4 @@
+
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -7,14 +8,18 @@ public class CardSlot : MonoBehaviour, IDropHandler
 
     public void OnDrop(PointerEventData eventData)
     {
-        GameObject droppedObject = eventData.pointerDrag;
-
-        if (droppedObject == null || !isPlayerSlot)
+        if (!isPlayerSlot)
             return;
 
-        DraggableCard card = droppedObject.GetComponent<DraggableCard>();
+        GameObject droppedObject = eventData.pointerDrag;
 
-        if (card == null)
+        if (droppedObject == null)
+            return;
+
+        DraggableCard card =
+            droppedObject.GetComponent<DraggableCard>();
+
+        if (card == null || card.parentAfterDrag == null)
             return;
 
         Transform oldSlot = card.parentAfterDrag;

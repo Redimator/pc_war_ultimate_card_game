@@ -7,9 +7,11 @@ public class DraggableCard : MonoBehaviour,
     IBeginDragHandler, IDragHandler, IEndDragHandler
 {
     [SerializeField] private Image cardImage;
+
     [HideInInspector] public Transform parentAfterDrag;
 
     private RectTransform rect;
+    private bool isDragging;
 
     private void Awake()
     {
@@ -21,23 +23,37 @@ public class DraggableCard : MonoBehaviour,
         CardSlot slot = transform.parent.GetComponent<CardSlot>();
 
         if (slot == null || !slot.isPlayerSlot)
+        {
+            isDragging = false;
             return;
-        
+        }
+
+        isDragging = true;
         parentAfterDrag = transform.parent;
+
         transform.SetParent(transform.root);
         transform.SetAsLastSibling();
+
         cardImage.raycastTarget = false;
     }
 
     public void OnDrag(PointerEventData eventData)
     {
+        if (!isDragging)
+            return;
+
         rect.position = eventData.position;
     }
 
     public void OnEndDrag(PointerEventData eventData)
     {
+        if (!isDragging)
+            return;
+
         transform.SetParent(parentAfterDrag, false);
-        GetComponent<RectTransform>().anchoredPosition = Vector2.zero;
+        rect.anchoredPosition = Vector2.zero;
+
         cardImage.raycastTarget = true;
+        isDragging = false;
     }
 }
