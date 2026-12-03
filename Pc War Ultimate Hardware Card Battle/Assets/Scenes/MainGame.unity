@@ -524,7 +524,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 36, y: 0}
+  m_AnchoredPosition: {x: 75, y: 0}
   m_SizeDelta: {x: 232, y: 78}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &163583704
@@ -643,7 +643,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 1}
   m_AnchorMax: {x: 0.5, y: 1}
-  m_AnchoredPosition: {x: 0, y: -34}
+  m_AnchoredPosition: {x: 0, y: -12}
   m_SizeDelta: {x: 850, y: 74}
   m_Pivot: {x: 0.5, y: 1}
 --- !u!114 &171619142
@@ -882,7 +882,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 0, y: -110}
+  m_AnchoredPosition: {x: 0, y: -86}
   m_SizeDelta: {x: -90, y: -160}
   m_Pivot: {x: 0.5, y: 1}
 --- !u!114 &260021041
@@ -908,19 +908,25 @@ MonoBehaviour:
   m_text: 'WIN: Reduce the opponent''s motherboard to 0 HP.
 
 
-    1. DEPLOY - Drag a component from your hand to an empty lane. Drop one on your deployed component to swap. Component plays are limited each turn.
+    1. DEPLOY - Drag up to 2 components from your hand into empty lanes each turn.
 
 
-    2. SUPPORT - Drag support onto a friendly component. EMP targets an enemy. Repair, boost attack/defense/speed, add shields, or stun.
+    2. SUPPORT - Play 1 per turn on a friendly component. EMP stuns an enemy. Heal, buff, add shields, or boost speed.
 
 
-    3. INSPECT & FIGHT - Tap any card, including an opponent''s, to inspect it. Speed attacks first; stun skips an attack; shields absorb damage. RAM reduces incoming damage by 2, CPU gains 2 attack, and GPU deals 2 extra direct damage.
+    3. INSPECT & FIGHT - Tap any card for its stats and passive. Speed attacks first; stun skips an attack; Pierce lowers defense; shields absorb damage.
 
 
-    4. END TURN - The opponent plays, battles resolve, and both sides draw 2 cards. Survivors hit the motherboard if their lane is clear or they destroy their rival. Losing a component costs 2 motherboard HP.
+    4. END TURN - Both sides draw 2. Survivors attack the motherboard through clear lanes. Losing a component costs 2 motherboard HP.
 
 
-    REROLL - Start with 2 charges. Reroll your hand; destroy an enemy component to earn 1 charge, up to 2.'
+    REROLL - Start with 2 charges. Reroll your hand; destroy an enemy component to earn 1 charge, up to 2.
+
+
+    Strategize your way to defeat your Opponent! Enjoy
+
+
+    Tips: Checking the Information Card is the key to win the battle! '
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -1214,8 +1220,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0.5}
   m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -24, y: 0}
-  m_SizeDelta: {x: 350, y: 520}
+  m_AnchoredPosition: {x: -68, y: 89}
+  m_SizeDelta: {x: 350, y: 639.8903}
   m_Pivot: {x: 1, y: 0.5}
 --- !u!114 &381202281
 MonoBehaviour:
@@ -2138,11 +2144,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BattleTurnManager
   playerBattleSlot: {fileID: 304975762}
-  opponentBattleSlot: {fileID: 0}
+  opponentBattleSlot: {fileID: 818883426}
   opponentAI: {fileID: 610847195}
   gameUI: {fileID: 1943115359}
   startingMotherboardHealth: 100
   componentPlaysPerTurn: 10
+  supportPlaysPerTurn: 10
   cardsDrawnPerTurn: 2
   maximumRerolls: 2
   motherboardPenaltyForLostComponent: 2
@@ -2159,12 +2166,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e273f035bc3b9df468bf2c7e014746cb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::OpponentAI
+  difficulty: 0
   opponentHand: {fileID: 1783784232}
   opponentSlots:
   - {fileID: 1282870325}
   - {fileID: 7022126}
   - {fileID: 2051836574}
   decisionDelay: 0.65
+  easySupportChance: 0.5
+  easyRandomness: 20
+  killBonus: 10
+  deathPenalty: 8
+  blockWeight: 1.5
+  directAttackWeight: 2
 --- !u!114 &712597694 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 7420350381196210515, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
@@ -2723,23 +2737,39 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5673589503092746399, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_text
-      value: MOBO
+      value: Opponent Mobo
       objectReference: {fileID: 0}
     - target: {fileID: 5673589503092746399, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_fontSize
-      value: 36.3
+      value: 25.85
+      objectReference: {fileID: 0}
+    - target: {fileID: 5673589503092746399, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_fontSizeMin
+      value: 10
       objectReference: {fileID: 0}
     - target: {fileID: 6242038664906762648, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_Name
       value: MotherboardChip
       objectReference: {fileID: 0}
+    - target: {fileID: 7314174436900232833, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: -0.000019609
+      objectReference: {fileID: 0}
+    - target: {fileID: 7314174436900232833, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_AnchoredPosition.y
+      value: -40.8
+      objectReference: {fileID: 0}
     - target: {fileID: 7420350381196210515, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_text
-      value: 500 / 500
+      value: 100
       objectReference: {fileID: 0}
     - target: {fileID: 7420350381196210515, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_fontSize
-      value: 19.5
+      value: 30.35
+      objectReference: {fileID: 0}
+    - target: {fileID: 8737712906510126992, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_SizeDelta.x
+      value: -24.4759
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -2948,7 +2978,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 0}
-  m_AnchoredPosition: {x: 0.018045, y: -44}
+  m_AnchoredPosition: {x: -0.000021406, y: -48}
   m_SizeDelta: {x: 1079.4, y: 248.7}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1038339365
@@ -3407,6 +3437,8 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 237530c30fecbc04cb3fbdd97ddf0de0, type: 2}
   - {fileID: 11400000, guid: a151d7344a0d42eb8fb2388fd6301111, type: 2}
   - {fileID: 11400000, guid: a151d7344a0d42eb8fb2388fd6301112, type: 2}
+  - {fileID: 11400000, guid: 95cff6013348ac34eb5ce74a4522612e, type: 2}
+  - {fileID: 11400000, guid: 42a8bacdf021f07409ebba576654cdf2, type: 2}
   - {fileID: 11400000, guid: a151d7344a0d42eb8fb2388fd6301113, type: 2}
   cardSlots:
   - {fileID: 791451555}
@@ -5372,11 +5404,11 @@ MonoBehaviour:
   detailBody: {fileID: 1666583092}
   closeDetailsButton: {fileID: 1805474596}
   rerollButton: {fileID: 1379880055}
+  rerollButtonLabel: {fileID: 514845970}
   tutorialButton: {fileID: 1104201471}
   tutorialPanel: {fileID: 480906958}
   tutorialBody: {fileID: 260021041}
   closeTutorialButton: {fileID: 1317802421}
-  rerollButtonLabel: {fileID: 514845970}
 --- !u!1001 &2017957259
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -5659,6 +5691,8 @@ MonoBehaviour:
   - {fileID: 11400000, guid: a151d7344a0d42eb8fb2388fd6301111, type: 2}
   - {fileID: 11400000, guid: a151d7344a0d42eb8fb2388fd6301112, type: 2}
   - {fileID: 11400000, guid: a151d7344a0d42eb8fb2388fd6301113, type: 2}
+  - {fileID: 11400000, guid: 95cff6013348ac34eb5ce74a4522612e, type: 2}
+  - {fileID: 11400000, guid: 42a8bacdf021f07409ebba576654cdf2, type: 2}
   cardSlots:
   - {fileID: 1893018601}
   - {fileID: 1578289602}
@@ -5965,23 +5999,47 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5673589503092746399, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_text
-      value: MOBO
+      value: Player Mobo
       objectReference: {fileID: 0}
     - target: {fileID: 5673589503092746399, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_fontSize
-      value: 36.3
+      value: 33.55
+      objectReference: {fileID: 0}
+    - target: {fileID: 5673589503092746399, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_fontSizeMin
+      value: 10
       objectReference: {fileID: 0}
     - target: {fileID: 6242038664906762648, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_Name
       value: MotherboardChip
       objectReference: {fileID: 0}
+    - target: {fileID: 7314174436900232833, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: -0.000019609
+      objectReference: {fileID: 0}
+    - target: {fileID: 7314174436900232833, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_AnchoredPosition.y
+      value: -45.118
+      objectReference: {fileID: 0}
     - target: {fileID: 7420350381196210515, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_text
-      value: 500 / 500
+      value: 100
       objectReference: {fileID: 0}
     - target: {fileID: 7420350381196210515, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
       propertyPath: m_fontSize
-      value: 19.5
+      value: 30.35
+      objectReference: {fileID: 0}
+    - target: {fileID: 8737712906510126992, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_SizeDelta.x
+      value: -44.9185
+      objectReference: {fileID: 0}
+    - target: {fileID: 8737712906510126992, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8737712906510126992, guid: 0ba9e99d4713a2c46b77dc7a7d8d0fe8, type: 3}
+      propertyPath: m_AnchoredPosition.y
+      value: 15.492001
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

@@ -14,9 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CardData
   cardName: Network Card
   cardType: 0
-  attack: 2
-  defense: 5
-  health: 6
+  attack: 3
+  defense: 3
+  health: 2
   speed: 2
-  componentPassive: 0
-  passiveDescription: 
+  componentPassive: 8
+  passiveDescription: When hit by an attack, stun the attacker for 1 round and heal the lowest-health friendly component by 2.
+  supportEffect: 0
+  supportAmount: 3
+  description: 

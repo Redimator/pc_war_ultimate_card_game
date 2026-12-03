@@ -10,16 +10,17 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6288d84bf373c4844b65c92194a0aa8a, type: 3}
-  m_Name: Speed Surge
+  m_Name: SSD
   m_EditorClassIdentifier: Assembly-CSharp::CardData
-  cardName: Speed Surge
-  cardType: 1
-  attack: 0
-  defense: 0
-  health: 1
-  speed: 0
-  componentPassive: 0
-  passiveDescription: 
-  supportEffect: 5
-  supportAmount: 2
-  description: Add 2 speed to a friendly component for the rest of the game.
+  cardName: SSD
+  cardType: 0
+  attack: 4
+  defense: 2
+  health: 7
+  speed: 2
+  pierce: 0
+  componentPassive: 10
+  passiveDescription: On deployment, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.
+  supportEffect: 0
+  supportAmount: 3
+  description: 

@@ -1,11 +1,31 @@
 using System.Collections;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 
+/// <summary>Controls the battle screen: health labels, buttons, notices, and popups.</summary>
 public class CardGameUI : MonoBehaviour
 {
+    // ======================================================================
+    // Constants
+    // ======================================================================
+
+    private const string PlayerMotherboardName = "Player Mobo";
+    private const string OpponentMotherboardName = "Opponent Mobo";
+    private const string UnknownCardName = "UNKNOWN CARD";
+    private const string DefaultComponentDescription =
+        "Fights the opposing component in its lane. If it wins, it can damage the opponent's motherboard.";
+    private const string SupportUsageHint = "Drag this card onto a friendly component to use it.";
+
+    // Shown on the reroll button. Keep in step with Maximum Rerolls on BattleTurnManager.
+    private const int MaximumRerolls = 2;
+
+    // ======================================================================
+    // Inspector references
+    // ======================================================================
+
     [Header("Motherboard Health Labels")]
     [FormerlySerializedAs("playerCoreNameText")]
     [SerializeField] private TMP_Text playerMotherboardNameText;
@@ -31,24 +51,27 @@ public class CardGameUI : MonoBehaviour
 
     [Header("Player Tools")]
     [SerializeField] private Button rerollButton;
+    [SerializeField] private TMP_Text rerollButtonLabel;
     [SerializeField] private Button tutorialButton;
     [SerializeField] private GameObject tutorialPanel;
     [SerializeField] private TMP_Text tutorialBody;
     [SerializeField] private Button closeTutorialButton;
 
+    // ======================================================================
+    // Private state
+    // ======================================================================
+
     private Coroutine noticeCoroutine;
     private bool initialized;
-    [SerializeField] private TMP_Text rerollButtonLabel;
     private bool canUseReroll = true;
+
+    // ======================================================================
+    // Unity lifecycle and setup
+    // ======================================================================
 
     private void LateUpdate()
     {
-        if (tutorialPanel == null || !tutorialPanel.activeInHierarchy)
-            return;
-
-        Transform panelParent = tutorialPanel.transform.parent;
-        if (panelParent != null && tutorialPanel.transform.GetSiblingIndex() != panelParent.childCount - 1)
-            tutorialPanel.transform.SetAsLastSibling();
+        KeepTutorialOnTop();
     }
 
     public void Initialize(BattleTurnManager turnManager)
@@ -56,85 +79,104 @@ public class CardGameUI : MonoBehaviour
         if (initialized)
             return;
 
-        if (endTurnButton != null && turnManager != null)
-        {
-            endTurnButton.onClick.RemoveListener(turnManager.EndPlayerTurn);
-            endTurnButton.onClick.AddListener(turnManager.EndPlayerTurn);
-        }
-
-        if (closeDetailsButton != null)
-        {
-            closeDetailsButton.onClick.RemoveListener(HideCardDetails);
-            closeDetailsButton.onClick.AddListener(HideCardDetails);
-        }
-
-        if (rerollButton != null && turnManager != null)
-        {
-            rerollButton.onClick.RemoveListener(turnManager.RerollHand);
-            rerollButton.onClick.AddListener(turnManager.RerollHand);
-        }
-
-        tutorialButton?.onClick.RemoveListener(ShowTutorial);
-        tutorialButton?.onClick.AddListener(ShowTutorial);
-        closeTutorialButton?.onClick.RemoveListener(HideTutorial);
-        closeTutorialButton?.onClick.AddListener(HideTutorial);
-
         // Scene UI controls are wired once the battle manager initializes.
-        if (noticePanel != null)
-            noticePanel.SetActive(false);
-        if (detailPanel != null)
-            detailPanel.SetActive(false);
+        if (turnManager != null)
+        {
+            BindButton(endTurnButton, turnManager.EndPlayerTurn);
+            BindButton(rerollButton, turnManager.RerollHand);
+        }
 
-        SetRerolls(2, canUseReroll);
+        BindButton(closeDetailsButton, HideCardDetails);
+        BindButton(tutorialButton, ShowTutorial);
+        BindButton(closeTutorialButton, HideTutorial);
+
+        ConfigureTextToFit(detailTitle, 12f);
+        ConfigureTextToFit(detailBody, 11f);
+
+        TMP_Text endTurnLabel = endTurnButton != null
+            ? endTurnButton.GetComponentInChildren<TMP_Text>(true)
+            : null;
+        if (endTurnLabel != null)
+        {
+            endTurnLabel.text = "END TURN";
+            ConfigureTextToFit(endTurnLabel, 14f);
+        }
+
+        SetActive(noticePanel, false);
+        HideCardDetails();
+
         // Keep the board interactive when a match starts. Players can open
         // the tutorial at any time with its button.
         HideTutorial();
 
+        SetRerolls(MaximumRerolls, canUseReroll);
         initialized = true;
     }
 
+    // Removing first prevents the same listener from being added twice.
+    private static void BindButton(Button button, UnityAction action)
+    {
+        if (button == null)
+            return;
+
+        button.onClick.RemoveListener(action);
+        button.onClick.AddListener(action);
+    }
+
+    // ======================================================================
+    // Health and turn controls
+    // ======================================================================
+
     public void SetMotherboardHealth(int playerHealth, int playerMax, int opponentHealth, int opponentMax)
     {
-        if (playerMotherboardNameText != null)
-            playerMotherboardNameText.text = "PLAYER MOTHERBOARD";
-        if (playerMotherboardHealthText != null)
-            playerMotherboardHealthText.text = $"{playerHealth} / {playerMax}";
-        if (opponentMotherboardNameText != null)
-            opponentMotherboardNameText.text = "OPPONENT MOTHERBOARD";
-        if (opponentMotherboardHealthText != null)
-            opponentMotherboardHealthText.text = $"{opponentHealth} / {opponentMax}";
+        SetText(playerMotherboardNameText, PlayerMotherboardName);
+        SetText(playerMotherboardHealthText, playerHealth.ToString());
+        SetText(opponentMotherboardNameText, OpponentMotherboardName);
+        SetText(opponentMotherboardHealthText, opponentHealth.ToString());
     }
 
     public void SetCanEndTurn(bool canEndTurn)
     {
-        if (endTurnButton != null)
-            endTurnButton.interactable = canEndTurn;
+        SetInteractable(endTurnButton, canEndTurn);
 
         canUseReroll = canEndTurn;
-        if (rerollButton != null)
-            rerollButton.interactable = canUseReroll;
+        SetInteractable(rerollButton, canUseReroll);
     }
 
     public void SetRerolls(int remaining, bool canReroll)
     {
         canUseReroll = canReroll;
-        if (rerollButtonLabel != null)
-            rerollButtonLabel.text = $"REROLL ({remaining}/2)";
-        if (rerollButton != null)
-            rerollButton.interactable = canUseReroll && remaining > 0;
+        SetText(rerollButtonLabel, $"REROLL ({remaining}/{MaximumRerolls})");
+        SetInteractable(rerollButton, canUseReroll && remaining > 0);
     }
+
+    // ======================================================================
+    // Tutorial
+    // ======================================================================
 
     public void ShowTutorial()
     {
-        if (tutorialPanel != null)
-            tutorialPanel.SetActive(true);
+        SetActive(tutorialPanel, true);
     }
 
     public void HideTutorial()
     {
-        if (tutorialPanel != null)
-            tutorialPanel.SetActive(false);
+        SetActive(tutorialPanel, false);
     }
+
+    private void KeepTutorialOnTop()
+    {
+        if (tutorialPanel == null || !tutorialPanel.activeInHierarchy)
+            return;
+
+        Transform panel = tutorialPanel.transform;
+        if (panel.parent != null && panel.GetSiblingIndex() != panel.parent.childCount - 1)
+            panel.SetAsLastSibling();
+    }
+
+    // ======================================================================
+    // Notices
+    // ======================================================================
 
     public void ShowNotice(string message, Color color, float seconds = 1.8f)
     {
@@ -150,6 +192,35 @@ public class CardGameUI : MonoBehaviour
         noticeCoroutine = StartCoroutine(HideNoticeAfter(seconds));
     }
 
+    /// <summary>Shows a match result until a new match is started.</summary>
+    public void ShowPersistentNotice(string message, Color color)
+    {
+        if (noticePanel == null || noticeText == null)
+            return;
+
+        if (noticeCoroutine != null)
+        {
+            StopCoroutine(noticeCoroutine);
+            noticeCoroutine = null;
+        }
+
+        noticeText.text = message;
+        noticeText.color = color;
+        SetActive(noticePanel, true);
+        noticePanel.transform.SetAsLastSibling();
+    }
+
+    private IEnumerator HideNoticeAfter(float seconds)
+    {
+        yield return new WaitForSecondsRealtime(seconds);
+        SetActive(noticePanel, false);
+        noticeCoroutine = null;
+    }
+
+    // ======================================================================
+    // Card details popup
+    // ======================================================================
+
     public void ShowCardDetails(CardDisplay display, bool isOpponentCard = false)
     {
         if (detailPanel == null || detailTitle == null || detailBody == null ||
@@ -157,41 +228,63 @@ public class CardGameUI : MonoBehaviour
             return;
 
         CardData data = display.Data;
-        string cardName = string.IsNullOrWhiteSpace(data.cardName)
-            ? "UNKNOWN CARD"
-            : data.cardName.ToUpperInvariant();
-        detailTitle.text = isOpponentCard
-            ? $"OPPONENT CARD: {cardName}"
-            : cardName;
 
-        if (data.cardType == CardType.Component)
-        {
-            string description = string.IsNullOrWhiteSpace(data.description)
-                ? "Fights the opposing component in its lane. If it wins, it can damage the opponent's motherboard."
-                : data.description;
-            string passive = GetPassiveDescription(data);
-            detailBody.text =
-                $"COMPONENT\n\n" +
-                $"Attack: {display.CurrentAttack}\n" +
-                $"Defense: {display.CurrentDefense}\n" +
-                $"Health: {display.CurrentHealth} / {data.health}\n" +
-                $"Speed: {display.CurrentSpeed}\n" +
-                $"Shield: {display.CurrentShield}\n" +
-                $"Stun: {(display.IsStunned ? display.StunRounds + " round(s)" : "None")}\n\n" +
-                (string.IsNullOrEmpty(passive) ? string.Empty : $"PASSIVE: {passive}\n\n") +
-                description;
-        }
-        else
-        {
-            string ability = string.IsNullOrWhiteSpace(data.description)
-                ? DescribeSupport(data)
-                : data.description;
-            detailBody.text = $"SUPPORT\n\n{ability}\n\nDrag this card onto a friendly component to use it.";
-        }
+        detailTitle.text = BuildTitle(data, isOpponentCard);
+        detailBody.text = data.cardType == CardType.Component
+            ? BuildComponentDetails(display)
+            : BuildSupportDetails(data);
 
         detailPanel.SetActive(true);
         detailPanel.transform.SetAsLastSibling();
     }
+
+    public void HideCardDetails()
+    {
+        SetActive(detailPanel, false);
+    }
+
+    private static string BuildTitle(CardData data, bool isOpponentCard)
+    {
+        string cardName = string.IsNullOrWhiteSpace(data.cardName)
+            ? UnknownCardName
+            : data.cardName.ToUpperInvariant();
+
+        return isOpponentCard ? $"OPPONENT CARD: {cardName}" : cardName;
+    }
+
+    private static string BuildComponentDetails(CardDisplay display)
+    {
+        CardData data = display.Data;
+        string stun = display.IsStunned ? $"{display.StunRounds} round(s)" : "None";
+        string passive = GetPassiveDescription(data);
+        string passiveSection = string.IsNullOrEmpty(passive) ? string.Empty : $"PASSIVE: {passive}\n\n";
+        string description = TextOrDefault(data.description, DefaultComponentDescription);
+        string immunity = display.IsImmune
+            ? $"{display.ImmunityRounds} round(s)"
+            : "None";
+
+        return "COMPONENT\n\n" +
+               $"Attack: {display.CurrentAttack}\n" +
+               $"Defense: {display.CurrentDefense}\n" +
+               $"Health: {display.CurrentHealth} / {display.CurrentMaxHealth}\n" +
+               $"Speed: {display.CurrentSpeed}\n" +
+               $"Pierce: {display.CurrentPierce}\n" +
+               $"Shield: {display.CurrentShield}\n" +
+               $"Stun: {stun}\n" +
+               $"Immunity: {immunity}\n\n" +
+               passiveSection +
+               description;
+    }
+
+    private static string BuildSupportDetails(CardData data)
+    {
+        string ability = TextOrDefault(data.description, DescribeSupport(data));
+        return $"SUPPORT\n\n{ability}\n\n{SupportUsageHint}";
+    }
+
+    // ======================================================================
+    // Ability descriptions
+    // ======================================================================
 
     private static string GetPassiveDescription(CardData data)
     {
@@ -203,45 +296,67 @@ public class CardGameUI : MonoBehaviour
             ComponentPassive.RamFirewall => "Reduce incoming damage by 2.",
             ComponentPassive.CpuTurbo => "Gain 2 attack during combat.",
             ComponentPassive.GpuOverdrive => "Deal 2 extra damage on direct motherboard attacks.",
+            ComponentPassive.CpuPierce => $"Pierce {data.pierce}: ignore that much of the target's defense.",
+            ComponentPassive.GpuTeamBoost => "On deployment, current friendly components gain 6 attack. The GPU gains 3 Pierce and 2 speed. This bonus cannot stack.",
+            ComponentPassive.PsuPower => "On deployment, friendly components gain 6 maximum health and 5 shield. This bonus cannot stack.",
+            ComponentPassive.RamSpeed => "While deployed, all friendly components gain 4 speed.",
+            ComponentPassive.NetworkCard => "When hit by an attack, stun the attacker for 1 round and heal the lowest-health friendly component by 2.",
+            ComponentPassive.Hdd => "On deployment, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.",
+            ComponentPassive.Ssd => "On deployment, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.",
             _ => string.Empty
         };
     }
 
-    public void HideCardDetails()
-    {
-        if (detailPanel != null)
-            detailPanel.SetActive(false);
-    }
-
-    private IEnumerator HideNoticeAfter(float seconds)
-    {
-        yield return new WaitForSecondsRealtime(seconds);
-        if (noticePanel != null)
-            noticePanel.SetActive(false);
-        noticeCoroutine = null;
-    }
-
     private static string DescribeSupport(CardData data)
     {
-        switch (data.supportEffect)
+        return data.supportEffect switch
         {
-            case SupportEffect.Heal:
-                return $"Restore up to {data.supportAmount} health.";
-            case SupportEffect.AttackBuff:
-                return $"Add {data.supportAmount} attack for the rest of the game.";
-            case SupportEffect.DefenseBuff:
-                return $"Add {data.supportAmount} defense for the rest of the game.";
-            case SupportEffect.HealAndBuff:
-                return "Restore health and increase attack.";
-            case SupportEffect.SpeedBuff:
-                return $"Add {data.supportAmount} speed for the rest of the game.";
-            case SupportEffect.Stun:
-                return $"Stun an opposing component for {data.supportAmount} battle round(s).";
-            case SupportEffect.Shield:
-                return $"Add {data.supportAmount} shield. Shield absorbs damage before health.";
-            default:
-                return "No ability assigned.";
-        }
+            SupportEffect.Heal => $"Restore up to {data.supportAmount} health.",
+            SupportEffect.AttackBuff => $"Add {data.supportAmount} attack for the rest of the game.",
+            SupportEffect.DefenseBuff => $"Add {data.supportAmount} defense for the rest of the game.",
+            SupportEffect.HealAndBuff => "Restore health and increase attack.",
+            SupportEffect.SpeedBuff => $"Add {data.supportAmount} speed for the rest of the game.",
+            SupportEffect.Stun => $"Stun an opposing component for {data.supportAmount} battle round(s).",
+            SupportEffect.Shield => $"Add {data.supportAmount} shield. Shield absorbs damage before health.",
+            _ => "No ability assigned."
+        };
     }
 
+    // ======================================================================
+    // Safe UI helpers (do nothing if a reference is not assigned)
+    // ======================================================================
+
+    private static void SetText(TMP_Text label, string value)
+    {
+        if (label != null)
+            label.text = value;
+    }
+
+    private static void SetActive(GameObject target, bool active)
+    {
+        if (target != null)
+            target.SetActive(active);
+    }
+
+    private static void SetInteractable(Button button, bool interactable)
+    {
+        if (button != null)
+            button.interactable = interactable;
+    }
+
+    private static void ConfigureTextToFit(TMP_Text text, float minimumSize)
+    {
+        if (text == null)
+            return;
+
+        text.textWrappingMode = TextWrappingModes.Normal;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = Mathf.Min(minimumSize, text.fontSize);
+        text.fontSizeMax = text.fontSize;
+    }
+
+    private static string TextOrDefault(string text, string fallback)
+    {
+        return string.IsNullOrWhiteSpace(text) ? fallback : text;
+    }
 }

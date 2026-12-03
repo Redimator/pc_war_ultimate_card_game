@@ -1,11 +1,41 @@
-﻿using System.Collections;
+﻿
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
 
 /// <summary>Owns turn flow, card effects, combat, and motherboard health.</summary>
 public class BattleTurnManager : MonoBehaviour
 {
-    public static BattleTurnManager Instance { get; private set; }
+    private const float DrawDelay = 0.45f;
+    private const float ShortNoticeDuration = 1.5f;
+    private const float RewardNoticeDuration = 1.6f;
+
+    private bool playerGpuBonusUsed;
+    private bool opponentGpuBonusUsed;
+    private bool playerPsuBonusUsed;
+    private bool opponentPsuBonusUsed;
+
+    private readonly HashSet<CardDisplay> processedDeployments =
+        new HashSet<CardDisplay>();
+
+    private static readonly Color PlayerTurnColor =
+        new Color(0.45f, 0.9f, 0.65f);
+
+    private static readonly Color OpponentColor =
+        new Color(1f, 0.68f, 0.42f);
+
+    private static readonly Color PlayerSupportColor =
+        new Color(0.55f, 0.9f, 1f);
+
+    private static readonly Color RerollColor =
+        new Color(0.75f, 0.9f, 1f);
+
+    private static readonly Color RewardColor =
+        new Color(0.7f, 1f, 0.75f);
+
+    private static readonly Color DefeatColor =
+        new Color(1f, 0.5f, 0.45f);
 
     [Header("Battle Rows")]
     [SerializeField] private Transform playerBattleSlot;
@@ -20,31 +50,46 @@ public class BattleTurnManager : MonoBehaviour
     [Header("Prototype Rules")]
     [FormerlySerializedAs("startingCoreHealth")]
     [SerializeField, Min(1)] private int startingMotherboardHealth = 30;
+
     [SerializeField, Min(1)] private int componentPlaysPerTurn = 2;
+    [SerializeField, Min(0)] private int supportPlaysPerTurn = 1;
     [SerializeField, Min(0)] private int cardsDrawnPerTurn = 2;
     [SerializeField, Min(0)] private int maximumRerolls = 2;
+
     [FormerlySerializedAs("corePenaltyForLostComponent")]
     [SerializeField, Min(0)] private int motherboardPenaltyForLostComponent = 2;
+
     [SerializeField, Min(0f)] private float turnChangeDelay = 0.55f;
+
+    public static BattleTurnManager Instance { get; private set; }
 
     public bool IsPlayerTurn { get; private set; } = true;
     public bool IsGameOver { get; private set; }
-    public bool CanPlayerAct => IsPlayerTurn && !waitingForOpponent && !IsGameOver;
+
+    public bool CanPlayerAct =>
+        IsPlayerTurn && !waitingForOpponent && !IsGameOver;
+
     public int PlayerMotherboardHealth { get; private set; }
     public int OpponentMotherboardHealth { get; private set; }
+
     public int PlayerMotherboardMaxHealth => startingMotherboardHealth;
     public int OpponentMotherboardMaxHealth => startingMotherboardHealth;
+
     public int ComponentPlaysPerTurn => componentPlaysPerTurn;
 
-    private int playerComponentPlays;
-    private bool waitingForOpponent;
     private PlayerCardSpawner playerSpawner;
     private PlayerCardSpawner opponentSpawner;
-    private int rerollsRemaining;
 
-    // ----------------------------------------------------------------------
-    // Unity lifecycle and setup
-    // ----------------------------------------------------------------------
+    private int playerComponentPlays;
+    private int playerSupportPlays;
+    private int rerollsRemaining;
+    private bool waitingForOpponent;
+
+    private bool HasComponentPlaysLeft =>
+        playerComponentPlays < componentPlaysPerTurn;
+
+    private bool HasSupportPlaysLeft =>
+        playerSupportPlays < supportPlaysPerTurn;
 
     private void Awake()
     {
@@ -75,6 +120,7 @@ public class BattleTurnManager : MonoBehaviour
         if (opponentBattleSlot == null)
         {
             GameObject row = GameObject.Find("OpponentBattleSlot");
+
             if (row != null)
                 opponentBattleSlot = row.transform;
         }
@@ -83,6 +129,26 @@ public class BattleTurnManager : MonoBehaviour
             opponentAI = GetComponent<OpponentAI>();
 
         FindCardSpawners();
+    }
+
+    private void FindCardSpawners()
+    {
+        PlayerCardSpawner[] spawners =
+            FindObjectsByType<PlayerCardSpawner>(FindObjectsSortMode.None);
+
+        foreach (PlayerCardSpawner spawner in spawners)
+        {
+            if (spawner.IsOpponentSpawner)
+                opponentSpawner = spawner;
+            else
+                playerSpawner = spawner;
+        }
+
+        if (playerSpawner == null || opponentSpawner == null)
+        {
+            Debug.LogWarning(
+                "Could not find both player and opponent card spawners.");
+        }
     }
 
     private void InitializeBattleState()
@@ -99,53 +165,67 @@ public class BattleTurnManager : MonoBehaviour
 
         if (gameUI == null)
         {
-            Debug.LogError("BattleTurnManager needs a CardGameUI in the scene.");
+            Debug.LogError(
+                "BattleTurnManager needs a CardGameUI in the scene.");
             return;
         }
 
         gameUI.Initialize(this);
         UpdateMotherboardHealthUI();
         gameUI.SetCanEndTurn(true);
-        gameUI.SetRerolls(rerollsRemaining, CanPlayerAct);
-        gameUI.ShowNotice("YOUR TURN", new Color(0.45f, 0.9f, 0.65f));
+        RefreshRerollUI();
+        ShowPlayerTurnNotice();
     }
 
-    // ----------------------------------------------------------------------
-    // Card placement and support cards
-    // ----------------------------------------------------------------------
+    // ======================================================================
+    // Card placement
+    // ======================================================================
 
     public bool IsPlayerBattleSlot(Transform slot)
     {
-        return slot != null && playerBattleSlot != null && slot.parent == playerBattleSlot;
+        return IsSlotInRow(slot, playerBattleSlot);
     }
 
     public bool IsOpponentBattleSlot(Transform slot)
     {
-        return slot != null && opponentBattleSlot != null && slot.parent == opponentBattleSlot;
+        return IsSlotInRow(slot, opponentBattleSlot);
+    }
+
+    private static bool IsSlotInRow(Transform slot, Transform row)
+    {
+        return slot != null && row != null && slot.parent == row;
     }
 
     public bool CanStartDrag(DraggableCard card, CardSlot sourceSlot)
     {
-        if (!CanPlayerAct || card == null || sourceSlot == null || !sourceSlot.isPlayerSlot)
+        if (!CanPlayerAct || card == null || sourceSlot == null ||
+            !sourceSlot.isPlayerSlot)
+        {
             return false;
+        }
 
-        // Deployed components stay in their lane. Supports can still be dragged to targets.
         if (IsPlayerBattleSlot(sourceSlot.transform))
             return false;
 
         CardData data = GetCardData(card);
+
         if (data == null)
             return false;
 
-        return data.cardType == CardType.Support || playerComponentPlays < componentPlaysPerTurn;
+        return data.cardType == CardType.Support
+            ? HasSupportPlaysLeft
+            : HasComponentPlaysLeft;
     }
 
-    public void NotifyPlayerPlayedCard(DraggableCard card, CardSlot destination)
+    public void NotifyPlayerPlayedCard(
+        DraggableCard card,
+        CardSlot destination)
     {
         if (!CanPlayerAct || card == null || destination == null)
             return;
 
         CardData data = GetCardData(card);
+
         if (data == null)
             return;
 
@@ -158,110 +238,356 @@ public class BattleTurnManager : MonoBehaviour
         if (!IsPlayerBattleSlot(destination.transform))
             return;
 
-        if (playerComponentPlays >= componentPlaysPerTurn)
+        if (!HasComponentPlaysLeft)
         {
-            Debug.LogWarning("You have used all component plays this turn.");
+            Debug.LogWarning(
+                "You have used all component plays this turn.");
             return;
         }
 
         playerComponentPlays++;
+
+        CardDisplay display = GetCardDisplay(card);
+
+        ApplyNewPassiveOnDeployment(
+            display,
+            destination.transform,
+            true);
     }
 
-    private void TryPlaySupportCard(DraggableCard supportCard, CardSlot destination, CardData supportData)
+    public void ShowCardDetails(
+        CardDisplay display,
+        bool isOpponentCard = false)
     {
-        bool targetsPlayer = IsPlayerBattleSlot(destination.transform);
-        bool targetsOpponent = IsOpponentBattleSlot(destination.transform);
-        bool isStun = supportData.supportEffect == SupportEffect.Stun;
+        gameUI?.ShowCardDetails(display, isOpponentCard);
+    }
 
-        // Stun is used on an enemy. Other support effects are used on friendly components.
-        bool invalidTarget = (!targetsPlayer && !targetsOpponent) ||
-                             (isStun && !targetsOpponent) ||
-                             (!isStun && !targetsPlayer);
-        if (invalidTarget)
+    // ======================================================================
+    // Component deployment passives
+    // ======================================================================
+
+    private void ApplyNewPassiveOnDeployment(
+        CardDisplay deployed,
+        Transform deployedLane,
+        bool isPlayer)
+    {
+        if (deployed == null || deployed.Data == null ||
+            deployed.Data.cardType != CardType.Component)
+        {
+            return;
+        }
+
+        // Track the actual CardDisplay reference, not an instance ID.
+        if (!processedDeployments.Add(deployed))
             return;
 
-        DraggableCard target = FindComponentCard(destination.transform, supportCard);
+        Transform friendlyRow =
+            isPlayer ? playerBattleSlot : opponentBattleSlot;
+
+        Transform enemyRow =
+            isPlayer ? opponentBattleSlot : playerBattleSlot;
+
+        List<CardDisplay> friendlyCards =
+            GetDeployedDisplays(friendlyRow);
+
+        // Include the newly deployed card even if its parent has not
+        // been updated yet by the card placement script.
+        if (!friendlyCards.Contains(deployed))
+            friendlyCards.Add(deployed);
+
+        CardDisplay sameLaneOpponent = null;
+
+        if (friendlyRow != null &&
+            enemyRow != null &&
+            deployedLane != null)
+        {
+            int laneIndex = deployedLane.GetSiblingIndex();
+
+            if (laneIndex >= 0 && laneIndex < enemyRow.childCount)
+            {
+                DraggableCard enemyCard =
+                    FindComponentCard(enemyRow.GetChild(laneIndex));
+
+                sameLaneOpponent = GetCardDisplay(enemyCard);
+            }
+        }
+
+        bool applyGpu = false;
+        bool applyPsu = false;
+
+        if (deployed.Data.componentPassive ==
+            ComponentPassive.GpuTeamBoost)
+        {
+            if (isPlayer && !playerGpuBonusUsed)
+            {
+                playerGpuBonusUsed = true;
+                applyGpu = true;
+            }
+            else if (!isPlayer && !opponentGpuBonusUsed)
+            {
+                opponentGpuBonusUsed = true;
+                applyGpu = true;
+            }
+        }
+
+        if (deployed.Data.componentPassive ==
+            ComponentPassive.PsuPower)
+        {
+            if (isPlayer && !playerPsuBonusUsed)
+            {
+                playerPsuBonusUsed = true;
+                applyPsu = true;
+            }
+            else if (!isPlayer && !opponentPsuBonusUsed)
+            {
+                opponentPsuBonusUsed = true;
+                applyPsu = true;
+            }
+        }
+
+        deployed.ApplyDeploymentPassive(
+            friendlyCards,
+            sameLaneOpponent,
+            applyGpu,
+            applyPsu);
+
+        RefreshRamSpeedBonus(friendlyRow);
+    }
+
+    private void ProcessOpponentDeployments()
+    {
+        if (opponentBattleSlot == null)
+            return;
+
+        for (int i = 0; i < opponentBattleSlot.childCount; i++)
+        {
+            Transform lane = opponentBattleSlot.GetChild(i);
+            DraggableCard card = FindComponentCard(lane);
+
+            if (card == null)
+                continue;
+
+            CardDisplay display = GetCardDisplay(card);
+
+            if (display != null &&
+                !processedDeployments.Contains(display))
+            {
+                ApplyNewPassiveOnDeployment(display, lane, false);
+            }
+        }
+    }
+
+    private static List<CardDisplay> GetDeployedDisplays(Transform row)
+    {
+        List<CardDisplay> displays = new List<CardDisplay>();
+
+        if (row == null)
+            return displays;
+
+        for (int i = 0; i < row.childCount; i++)
+        {
+            DraggableCard card = FindComponentCard(row.GetChild(i));
+            CardDisplay display = GetCardDisplay(card);
+
+            if (display != null && display.CurrentHealth > 0)
+                displays.Add(display);
+        }
+
+        return displays;
+    }
+
+    private void RefreshRamSpeedBonus(Transform row)
+    {
+        if (row == null)
+            return;
+
+        List<CardDisplay> deployedCards = GetDeployedDisplays(row);
+        bool hasRam = false;
+
+        foreach (CardDisplay card in deployedCards)
+        {
+            if (card.Data != null &&
+                card.Data.componentPassive == ComponentPassive.RamSpeed)
+            {
+                hasRam = true;
+                break;
+            }
+        }
+
+        foreach (CardDisplay card in deployedCards)
+            card.SetRamSpeedBonus(hasRam);
+    }
+
+    // ======================================================================
+    // Support cards
+    // ======================================================================
+
+    private void TryPlaySupportCard(
+        DraggableCard supportCard,
+        CardSlot destination,
+        CardData supportData)
+    {
+        bool targetsPlayer =
+            IsPlayerBattleSlot(destination.transform);
+
+        bool targetsOpponent =
+            IsOpponentBattleSlot(destination.transform);
+
+        bool validTarget =
+            supportData.supportEffect == SupportEffect.Stun
+                ? targetsOpponent
+                : targetsPlayer;
+
+        if (!validTarget)
+            return;
+
+        DraggableCard target =
+            FindComponentCard(destination.transform, supportCard);
+
         if (target == null)
         {
-            supportCard.transform.SetParent(supportCard.parentAfterDrag, false);
+            supportCard.transform.SetParent(
+                supportCard.parentAfterDrag,
+                false);
             return;
         }
 
         UseSupportCard(supportCard, target, true, targetsPlayer);
     }
 
-    public bool UseSupportCard(DraggableCard supportCard, DraggableCard targetCard, bool playerPlayedCard, bool targetIsPlayer)
+    public bool UseSupportCard(
+        DraggableCard supportCard,
+        DraggableCard targetCard,
+        bool playerPlayedCard,
+        bool targetIsPlayer)
     {
         if (supportCard == null || targetCard == null)
             return false;
 
         CardData supportData = GetCardData(supportCard);
-        CardDisplay targetDisplay = GetCardDisplay(targetCard);
-        if (supportData == null || supportData.cardType != CardType.Support ||
-            targetDisplay == null || targetDisplay.Data == null ||
-            targetDisplay.Data.cardType != CardType.Component)
+
+        if (supportData == null ||
+            supportData.cardType != CardType.Support)
+        {
+            return false;
+        }
+
+        CardDisplay target = GetCardDisplay(targetCard);
+
+        if (target == null || target.Data == null ||
+            target.Data.cardType != CardType.Component)
+        {
+            return false;
+        }
+
+        if (playerPlayedCard && !HasSupportPlaysLeft)
             return false;
 
-        CardSlot targetSlot = targetCard.transform.parent != null
-            ? targetCard.transform.parent.GetComponent<CardSlot>()
-            : null;
-        bool targetIsOnPlayerSide = targetSlot != null && IsPlayerBattleSlot(targetSlot.transform);
-        if (targetSlot == null || targetIsOnPlayerSide != targetIsPlayer)
+        if (!IsCardOnExpectedSide(targetCard, targetIsPlayer))
             return false;
 
-        targetDisplay.ApplySupport(supportData.supportEffect, supportData.supportAmount);
-        ShowSupportNotice(supportData, targetDisplay, playerPlayedCard);
+        target.ApplySupport(
+            supportData.supportEffect,
+            supportData.supportAmount);
+
+        if (playerPlayedCard)
+            playerSupportPlays++;
+
+        ShowSupportNotice(supportData, target, playerPlayedCard);
         Destroy(supportCard.gameObject);
+
         return true;
     }
 
-    private void ShowSupportNotice(CardData supportData, CardDisplay target, bool playerPlayedCard)
+    private bool IsCardOnExpectedSide(
+        DraggableCard card,
+        bool expectPlayerSide)
     {
-        string effectName = supportData.supportEffect switch
+        Transform parent = card.transform.parent;
+
+        CardSlot slot = parent != null
+            ? parent.GetComponent<CardSlot>()
+            : null;
+
+        return slot != null &&
+            IsPlayerBattleSlot(slot.transform) == expectPlayerSide;
+    }
+
+    private void ShowSupportNotice(
+        CardData supportData,
+        CardDisplay target,
+        bool playerPlayedCard)
+    {
+        string targetName = target.Data.cardName;
+
+        string effectText = supportData.supportEffect switch
         {
-            SupportEffect.Heal => $"repaired {target.Data.cardName}",
-            SupportEffect.AttackBuff => $"boosted {target.Data.cardName}'s attack",
-            SupportEffect.DefenseBuff => $"reinforced {target.Data.cardName}",
-            SupportEffect.HealAndBuff => $"upgraded {target.Data.cardName}",
-            SupportEffect.SpeedBuff => $"boosted {target.Data.cardName}'s speed",
-            SupportEffect.Stun => $"stunned {target.Data.cardName}",
-            SupportEffect.Shield => $"shielded {target.Data.cardName}",
-            _ => $"used {supportData.cardName} on {target.Data.cardName}"
+            SupportEffect.Heal =>
+                $"repaired {targetName}",
+
+            SupportEffect.AttackBuff =>
+                $"boosted {targetName}'s attack",
+
+            SupportEffect.DefenseBuff =>
+                $"reinforced {targetName}",
+
+            SupportEffect.HealAndBuff =>
+                $"upgraded {targetName}",
+
+            SupportEffect.SpeedBuff =>
+                $"boosted {targetName}'s speed",
+
+            SupportEffect.Stun =>
+                $"stunned {targetName}",
+
+            SupportEffect.Shield =>
+                $"shielded {targetName}",
+
+            _ => $"used {supportData.cardName} on {targetName}"
         };
 
-        Color noticeColor = playerPlayedCard
-            ? new Color(0.55f, 0.9f, 1f)
-            : new Color(1f, 0.68f, 0.42f);
-        string message = playerPlayedCard
-            ? effectName.ToUpperInvariant()
-            : $"OPPONENT {effectName.ToUpperInvariant()}";
+        string message = effectText.ToUpperInvariant();
 
-        gameUI?.ShowNotice(message, noticeColor, 1.5f);
+        if (!playerPlayedCard)
+            message = $"OPPONENT {message}";
+
+        Color color = playerPlayedCard
+            ? PlayerSupportColor
+            : OpponentColor;
+
+        gameUI?.ShowNotice(message, color, ShortNoticeDuration);
     }
 
-    public void ShowCardDetails(CardDisplay display, bool isOpponentCard = false)
-    {
-        gameUI?.ShowCardDetails(display, isOpponentCard);
-    }
-
-    // ----------------------------------------------------------------------
-    // Player actions and turn changes
-    // ----------------------------------------------------------------------
+    // ======================================================================
+    // Player actions
+    // ======================================================================
 
     public void RerollHand()
     {
-        if (!CanPlayerAct || rerollsRemaining <= 0 || playerSpawner == null)
+        if (!CanPlayerAct ||
+            rerollsRemaining <= 0 ||
+            playerSpawner == null)
+        {
             return;
+        }
 
         if (!playerSpawner.RerollHand())
         {
-            gameUI?.ShowNotice("NO CARDS TO REROLL", Color.white, 1.5f);
+            gameUI?.ShowNotice(
+                "NO CARDS TO REROLL",
+                Color.white,
+                ShortNoticeDuration);
+
             return;
         }
 
         rerollsRemaining--;
-        gameUI?.SetRerolls(rerollsRemaining, CanPlayerAct);
-        gameUI?.ShowNotice($"HAND REROLLED  •  {rerollsRemaining} LEFT", new Color(0.75f, 0.9f, 1f), 1.5f);
+        RefreshRerollUI();
+
+        gameUI?.ShowNotice(
+            $"HAND REROLLED  •  {rerollsRemaining} LEFT",
+            RerollColor,
+            ShortNoticeDuration);
     }
 
     public void EndPlayerTurn()
@@ -270,187 +596,272 @@ public class BattleTurnManager : MonoBehaviour
             StartCoroutine(PlayOpponentTurn());
     }
 
+    // ======================================================================
+    // Turn flow
+    // ======================================================================
+
     private IEnumerator PlayOpponentTurn()
     {
         BeginOpponentTurn();
+
         yield return new WaitForSeconds(turnChangeDelay);
 
         yield return DrawCards(opponentSpawner);
         yield return LetOpponentPlay();
 
+        ProcessOpponentDeployments();
+
         ResolveCombatRound();
         UpdateMotherboardHealthUI();
         CheckForGameOver();
+
         if (IsGameOver)
             yield break;
 
-        playerComponentPlays = 0;
         yield return DrawCards(playerSpawner);
+
         BeginPlayerTurn();
+    }
+
+    private void BeginPlayerTurn()
+    {
+        playerComponentPlays = 0;
+        playerSupportPlays = 0;
+        waitingForOpponent = false;
+        IsPlayerTurn = true;
+
+        gameUI?.SetCanEndTurn(true);
+        RefreshRerollUI();
+        ShowPlayerTurnNotice();
     }
 
     private void BeginOpponentTurn()
     {
         waitingForOpponent = true;
         IsPlayerTurn = false;
+
         gameUI?.SetCanEndTurn(false);
-        gameUI?.ShowNotice("OPPONENT TURN", new Color(1f, 0.68f, 0.42f));
+        gameUI?.ShowNotice("OPPONENT TURN", OpponentColor);
     }
 
     private IEnumerator DrawCards(PlayerCardSpawner spawner)
     {
         spawner?.DrawCards(cardsDrawnPerTurn);
+
         if (cardsDrawnPerTurn > 0)
-            yield return new WaitForSeconds(0.45f);
+            yield return new WaitForSeconds(DrawDelay);
     }
 
     private IEnumerator LetOpponentPlay()
     {
-        if (opponentAI != null)
+        if (opponentAI == null)
         {
-            yield return StartCoroutine(opponentAI.PlayTurn(componentPlaysPerTurn, playerBattleSlot, this));
+            Debug.LogWarning(
+                "BattleTurnManager has no OpponentAI assigned.");
+
+            yield break;
         }
-        else
-        {
-            Debug.LogWarning("BattleTurnManager has no OpponentAI assigned.");
-        }
+
+        yield return StartCoroutine(
+            opponentAI.PlayTurn(
+                componentPlaysPerTurn,
+                playerBattleSlot,
+                this));
     }
 
-    private void BeginPlayerTurn()
-    {
-        waitingForOpponent = false;
-        IsPlayerTurn = true;
-        gameUI?.SetCanEndTurn(true);
-        gameUI?.SetRerolls(rerollsRemaining, CanPlayerAct);
-        gameUI?.ShowNotice("YOUR TURN", new Color(0.45f, 0.9f, 0.65f));
-    }
-
-    // ----------------------------------------------------------------------
-    // Combat and motherboard health
-    // ----------------------------------------------------------------------
+    // ======================================================================
+    // Combat
+    // ======================================================================
 
     private void ResolveCombatRound()
     {
         if (playerBattleSlot == null || opponentBattleSlot == null)
             return;
 
-        int laneCount = Mathf.Min(playerBattleSlot.childCount, opponentBattleSlot.childCount);
-        for (int laneIndex = 0; laneIndex < laneCount; laneIndex++)
-            ResolveLane(playerBattleSlot.GetChild(laneIndex), opponentBattleSlot.GetChild(laneIndex));
+        int laneCount = Mathf.Min(
+            playerBattleSlot.childCount,
+            opponentBattleSlot.childCount);
 
-        gameUI?.SetRerolls(rerollsRemaining, CanPlayerAct);
+        for (int i = 0; i < laneCount; i++)
+        {
+            ResolveLane(
+                playerBattleSlot.GetChild(i),
+                opponentBattleSlot.GetChild(i));
+        }
+
+        RefreshRamSpeedBonus(playerBattleSlot);
+        RefreshRamSpeedBonus(opponentBattleSlot);
+        RefreshRerollUI();
     }
 
-    private void ResolveLane(Transform playerLane, Transform opponentLane)
+    private void ResolveLane(
+        Transform playerLane,
+        Transform opponentLane)
     {
         DraggableCard playerCard = FindComponentCard(playerLane);
         DraggableCard opponentCard = FindComponentCard(opponentLane);
+
         CardDisplay player = GetCardDisplay(playerCard);
         CardDisplay opponent = GetCardDisplay(opponentCard);
 
         if (player != null && opponent != null)
         {
             ResolveComponentFight(player, opponent);
-            ApplyDuelResults(playerCard, opponentCard, player, opponent);
-            player.EndCombatRound();
-            opponent.EndCombatRound();
-            return;
-        }
+            ApplyDuelResults(
+                playerCard,
+                opponentCard,
+                player,
+                opponent);
 
-        if (player != null)
+            if (player != null)
+                player.EndCombatRound();
+
+            if (opponent != null)
+                opponent.EndCombatRound();
+        }
+        else if (player != null)
         {
-            if (!player.IsStunned)
-                DamageMotherboard(false, GetDirectDamage(player));
-            player.EndCombatRound();
+            ResolveUnopposedCard(player, false);
         }
         else if (opponent != null)
         {
-            if (!opponent.IsStunned)
-                DamageMotherboard(true, GetDirectDamage(opponent));
-            opponent.EndCombatRound();
+            ResolveUnopposedCard(opponent, true);
         }
     }
 
-    private void ApplyDuelResults(DraggableCard playerCard, DraggableCard opponentCard, CardDisplay player, CardDisplay opponent)
+    private void ResolveUnopposedCard(
+        CardDisplay card,
+        bool damagePlayer)
+    {
+        if (!card.IsStunned)
+            AttackMotherboard(card, damagePlayer);
+
+        card.EndCombatRound();
+    }
+
+    private void ResolveComponentFight(
+        CardDisplay player,
+        CardDisplay opponent)
+    {
+        // Lock damage values before either component attacks.
+        int playerDamage = CalculateDamage(
+            GetCombatAttack(player),
+            opponent.GetEffectiveDefenseAgainst(player));
+
+        int opponentDamage = CalculateDamage(
+            GetCombatAttack(opponent),
+            player.GetEffectiveDefenseAgainst(opponent));
+
+        List<CardDisplay> playerTeam =
+            GetDeployedDisplays(playerBattleSlot);
+
+        List<CardDisplay> opponentTeam =
+            GetDeployedDisplays(opponentBattleSlot);
+
+        if (player.CurrentSpeed == opponent.CurrentSpeed)
+        {
+            TryStrike(player, opponent, playerDamage, opponentTeam);
+            TryStrike(opponent, player, opponentDamage, playerTeam);
+            return;
+        }
+
+        bool playerIsFaster =
+            player.CurrentSpeed > opponent.CurrentSpeed;
+
+        CardDisplay first = playerIsFaster ? player : opponent;
+        CardDisplay second = playerIsFaster ? opponent : player;
+
+        int firstDamage =
+            playerIsFaster ? playerDamage : opponentDamage;
+
+        int secondDamage =
+            playerIsFaster ? opponentDamage : playerDamage;
+
+        List<CardDisplay> firstDefenderTeam =
+            playerIsFaster ? opponentTeam : playerTeam;
+
+        List<CardDisplay> secondDefenderTeam =
+            playerIsFaster ? playerTeam : opponentTeam;
+
+        TryStrike(
+            first,
+            second,
+            firstDamage,
+            firstDefenderTeam);
+
+        // The slower component retaliates only if it survives.
+        if (second.CurrentHealth > 0)
+        {
+            TryStrike(
+                second,
+                first,
+                secondDamage,
+                secondDefenderTeam);
+        }
+    }
+
+    private static void TryStrike(
+        CardDisplay attacker,
+        CardDisplay defender,
+        int damage,
+        List<CardDisplay> defenderTeam)
+    {
+        if (attacker == null ||
+            defender == null ||
+            attacker.IsStunned ||
+            attacker.CurrentHealth <= 0)
+        {
+            return;
+        }
+
+        attacker.PlayAttackEffect();
+
+        defender.TakeDamage(damage, attacker, defenderTeam);
+
+        // Preserve the Network Card stun through the end-of-round update.
+        if (damage > 0 &&
+            defender.Data != null &&
+            defender.Data.componentPassive ==
+                ComponentPassive.NetworkCard)
+        {
+            attacker.StunForRounds(2);
+        }
+
+        attacker.RegisterResolvedAttack();
+    }
+
+    private void ApplyDuelResults(
+        DraggableCard playerCard,
+        DraggableCard opponentCard,
+        CardDisplay player,
+        CardDisplay opponent)
     {
         bool playerDestroyed = player.CurrentHealth <= 0;
         bool opponentDestroyed = opponent.CurrentHealth <= 0;
 
         if (playerDestroyed)
         {
-            PlayerMotherboardHealth = Mathf.Max(0, PlayerMotherboardHealth - motherboardPenaltyForLostComponent);
+            DamageMotherboard(
+                true,
+                motherboardPenaltyForLostComponent);
+
+            processedDeployments.Remove(player);
             Destroy(playerCard.gameObject);
         }
 
         if (opponentDestroyed)
         {
-            OpponentMotherboardHealth = Mathf.Max(0, OpponentMotherboardHealth - motherboardPenaltyForLostComponent);
+            DamageMotherboard(
+                false,
+                motherboardPenaltyForLostComponent);
+
             RewardRerollForDestroyedOpponentComponent();
+
+            processedDeployments.Remove(opponent);
             Destroy(opponentCard.gameObject);
         }
 
-        // A survivor attacks the opposing motherboard when its lane is cleared.
-        if (playerDestroyed && !opponentDestroyed)
-            DamageMotherboard(true, GetDirectDamage(opponent));
-        else if (opponentDestroyed && !playerDestroyed)
-            DamageMotherboard(false, GetDirectDamage(player));
-    }
-
-    private static void ResolveComponentFight(CardDisplay player, CardDisplay opponent)
-    {
-        int playerAttack = GetCombatAttack(player);
-        int opponentAttack = GetCombatAttack(opponent);
-        int playerDefense = GetCombatDefense(player);
-        int opponentDefense = GetCombatDefense(opponent);
-
-        if (player.CurrentSpeed == opponent.CurrentSpeed)
-        {
-            if (!player.IsStunned)
-                opponent.TakeDamage(CalculateDamage(playerAttack, opponentDefense));
-            if (!opponent.IsStunned)
-                player.TakeDamage(CalculateDamage(opponentAttack, playerDefense));
-            return;
-        }
-
-        CardDisplay firstAttacker = player.CurrentSpeed > opponent.CurrentSpeed ? player : opponent;
-        CardDisplay secondAttacker = firstAttacker == player ? opponent : player;
-        int firstAttack = firstAttacker == player ? playerAttack : opponentAttack;
-        int secondAttack = secondAttacker == player ? playerAttack : opponentAttack;
-        int firstTargetDefense = firstAttacker == player ? opponentDefense : playerDefense;
-        int secondTargetDefense = secondAttacker == player ? opponentDefense : playerDefense;
-
-        if (!firstAttacker.IsStunned)
-            secondAttacker.TakeDamage(CalculateDamage(firstAttack, firstTargetDefense));
-
-        // The slower component only retaliates if it survived the first attack.
-        if (secondAttacker.CurrentHealth > 0 && !secondAttacker.IsStunned)
-            firstAttacker.TakeDamage(CalculateDamage(secondAttack, secondTargetDefense));
-    }
-
-    private static int GetCombatAttack(CardDisplay card)
-    {
-        int passiveBonus = card.Data.componentPassive == ComponentPassive.CpuTurbo ? 2 : 0;
-        return card.CurrentAttack + passiveBonus;
-    }
-
-    private static int GetCombatDefense(CardDisplay card)
-    {
-        int passiveBonus = card.Data.componentPassive == ComponentPassive.RamFirewall ? 2 : 0;
-        return card.CurrentDefense + passiveBonus;
-    }
-
-    private static int GetDirectDamage(CardDisplay card)
-    {
-        int passiveBonus = card.Data.componentPassive == ComponentPassive.GpuOverdrive ? 2 : 0;
-        return GetCombatAttack(card) + passiveBonus;
-    }
-
-    private void DamageMotherboard(bool damagePlayer, int damage)
-    {
-        if (damagePlayer)
-            PlayerMotherboardHealth = Mathf.Max(0, PlayerMotherboardHealth - damage);
-        else
-            OpponentMotherboardHealth = Mathf.Max(0, OpponentMotherboardHealth - damage);
+        // Winning a duel does not cause a direct motherboard attack.
     }
 
     private void RewardRerollForDestroyedOpponentComponent()
@@ -459,74 +870,152 @@ public class BattleTurnManager : MonoBehaviour
             return;
 
         rerollsRemaining++;
-        gameUI?.ShowNotice("OPPONENT COMPONENT DESTROYED: +1 REROLL", new Color(0.7f, 1f, 0.75f), 1.6f);
-        gameUI?.SetRerolls(rerollsRemaining, CanPlayerAct);
+
+        gameUI?.ShowNotice(
+            "OPPONENT COMPONENT DESTROYED: +1 REROLL",
+            RewardColor,
+            RewardNoticeDuration);
+
+        RefreshRerollUI();
+    }
+
+    // ======================================================================
+    // Damage calculations
+    // ======================================================================
+
+    private static int GetCombatAttack(CardDisplay card)
+    {
+        return card != null ? card.CurrentAttack : 0;
+    }
+
+    private static int GetDirectDamage(CardDisplay card)
+    {
+        return GetCombatAttack(card);
     }
 
     private static int CalculateDamage(int attack, int defense)
     {
-        return Mathf.Max(1, attack - defense);
+        return Mathf.Max(0, attack - defense);
+    }
+
+    // ======================================================================
+    // Motherboard health and game over
+    // ======================================================================
+
+    private void AttackMotherboard(
+        CardDisplay attacker,
+        bool damagePlayer)
+    {
+        if (attacker == null || attacker.IsStunned)
+            return;
+
+        attacker.PlayAttackEffect();
+
+        DamageMotherboard(
+            damagePlayer,
+            GetDirectDamage(attacker));
+        attacker.RegisterResolvedAttack();
+    }
+
+    private void DamageMotherboard(bool damagePlayer, int damage)
+    {
+        if (damagePlayer)
+        {
+            PlayerMotherboardHealth = Mathf.Max(
+                0,
+                PlayerMotherboardHealth - damage);
+        }
+        else
+        {
+            OpponentMotherboardHealth = Mathf.Max(
+                0,
+                OpponentMotherboardHealth - damage);
+        }
     }
 
     private void CheckForGameOver()
     {
-        if (PlayerMotherboardHealth > 0 && OpponentMotherboardHealth > 0)
+        bool playerDefeated = PlayerMotherboardHealth <= 0;
+        bool opponentDefeated = OpponentMotherboardHealth <= 0;
+
+        if (!playerDefeated && !opponentDefeated)
             return;
 
         IsGameOver = true;
-        waitingForOpponent = false;
         IsPlayerTurn = false;
-        gameUI?.SetCanEndTurn(false);
-        gameUI?.SetRerolls(rerollsRemaining, false);
+        waitingForOpponent = false;
 
-        if (PlayerMotherboardHealth <= 0 && OpponentMotherboardHealth <= 0)
-            gameUI?.ShowNotice("DRAW — BOTH MOTHERBOARDS DESTROYED", Color.white, 30f);
-        else if (OpponentMotherboardHealth <= 0)
-            gameUI?.ShowNotice("VICTORY — OPPONENT MOTHERBOARD DESTROYED", new Color(0.45f, 0.9f, 0.65f), 30f);
+        gameUI?.SetCanEndTurn(false);
+        RefreshRerollUI();
+        gameUI?.HideCardDetails();
+
+        if (playerDefeated && opponentDefeated)
+        {
+            ShowGameOverNotice(
+                "DRAW — BOTH MOTHERBOARDS DESTROYED",
+                Color.white);
+        }
+        else if (opponentDefeated)
+        {
+            ShowGameOverNotice(
+                "VICTORY — OPPONENT MOTHERBOARD DESTROYED",
+                PlayerTurnColor);
+        }
         else
-            gameUI?.ShowNotice("DEFEAT — YOUR MOTHERBOARD WAS DESTROYED", new Color(1f, 0.5f, 0.45f), 30f);
+        {
+            ShowGameOverNotice(
+                "DEFEAT — YOUR MOTHERBOARD WAS DESTROYED",
+                DefeatColor);
+        }
     }
+
+    // ======================================================================
+    // UI helpers
+    // ======================================================================
 
     private void UpdateMotherboardHealthUI()
     {
         gameUI?.SetMotherboardHealth(
             PlayerMotherboardHealth,
-            startingMotherboardHealth,
+            PlayerMotherboardMaxHealth,
             OpponentMotherboardHealth,
-            startingMotherboardHealth);
+            OpponentMotherboardMaxHealth);
     }
 
-    // ----------------------------------------------------------------------
-    // Card lookup helpers
-    // ----------------------------------------------------------------------
-
-    private void FindCardSpawners()
+    private void RefreshRerollUI()
     {
-        PlayerCardSpawner[] spawners = FindObjectsByType<PlayerCardSpawner>(FindObjectsSortMode.None);
-        foreach (PlayerCardSpawner spawner in spawners)
-        {
-            if (spawner.IsOpponentSpawner)
-                opponentSpawner = spawner;
-            else
-                playerSpawner = spawner;
-        }
-
-        if (playerSpawner == null || opponentSpawner == null)
-            Debug.LogWarning("Could not find both player and opponent card spawners.");
+        gameUI?.SetRerolls(rerollsRemaining, CanPlayerAct);
     }
 
-    private static DraggableCard FindComponentCard(Transform lane, DraggableCard excluded = null)
+    private void ShowPlayerTurnNotice()
+    {
+        gameUI?.ShowNotice("YOUR TURN", PlayerTurnColor);
+    }
+
+    private void ShowGameOverNotice(string message, Color color)
+    {
+        gameUI?.ShowPersistentNotice(message, color);
+    }
+
+    // ======================================================================
+    // Card lookup helpers
+    // ======================================================================
+
+    private static DraggableCard FindComponentCard(
+        Transform lane,
+        DraggableCard excluded = null)
     {
         if (lane == null)
             return null;
 
-        DraggableCard[] cards = lane.GetComponentsInChildren<DraggableCard>(true);
-        foreach (DraggableCard card in cards)
+        foreach (DraggableCard card in
+            lane.GetComponentsInChildren<DraggableCard>(true))
         {
             if (card == excluded)
                 continue;
 
             CardData data = GetCardData(card);
+
             if (data != null && data.cardType == CardType.Component)
                 return card;
         }
@@ -536,7 +1025,9 @@ public class BattleTurnManager : MonoBehaviour
 
     private static CardDisplay GetCardDisplay(DraggableCard card)
     {
-        return card != null ? card.GetComponentInChildren<CardDisplay>(true) : null;
+        return card != null
+            ? card.GetComponentInChildren<CardDisplay>(true)
+            : null;
     }
 
     private static CardData GetCardData(DraggableCard card)

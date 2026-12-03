@@ -14,9 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CardData
   cardName: GPU
   cardType: 0
-  attack: 11
-  defense: 3
-  health: 12
+  attack: 12
+  defense: 5
+  health: 10
   speed: 3
-  componentPassive: 3
-  passiveDescription: Pixel Overdrive: deal 2 extra damage on direct motherboard attacks.
+  pierce: 3
+  componentPassive: 5
+  passiveDescription: On deployment, current friendly components gain 6 attack. The GPU gains 3 Pierce and 2 speed. This bonus cannot stack.
+  supportEffect: 0
+  supportAmount: 3
+  description: 

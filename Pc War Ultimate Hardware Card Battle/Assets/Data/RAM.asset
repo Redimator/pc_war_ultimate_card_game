@@ -14,12 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CardData
   cardName: RAM
   cardType: 0
-  attack: 6
-  defense: 1
+  attack: 7
+  defense: 3
   health: 7
-  speed: 1
-  componentPassive: 1
-  passiveDescription: 
+  speed: 5
+  componentPassive: 7
+  passiveDescription: While deployed, all friendly components gain 4 speed.
   supportEffect: 5
   supportAmount: 5
   description: 

@@ -24,7 +24,14 @@ public enum ComponentPassive
     None,
     RamFirewall,
     CpuTurbo,
-    GpuOverdrive
+    GpuOverdrive,
+    CpuPierce,
+    GpuTeamBoost,
+    PsuPower,
+    RamSpeed,
+    NetworkCard,
+    Hdd,
+    Ssd
 }
 
 [CreateAssetMenu(fileName = "NewCard", menuName = "Card Game/Card Data")]
@@ -36,7 +43,9 @@ public class CardData : ScriptableObject
     public int attack;
     public int defense;
     public int health;
+
     [Min(0)] public int speed = 1;
+    [Min(0)] public int pierce;
 
     [Header("Component Passive")]
     public ComponentPassive componentPassive;

@@ -15,8 +15,12 @@ MonoBehaviour:
   cardName: PSU
   cardType: 0
   attack: 1
-  defense: 4
-  health: 16
+  defense: 5
+  health: 14
   speed: 1
-  componentPassive: 0
-  passiveDescription: 
+  pierce: 0
+  componentPassive: 6
+  passiveDescription: On deployment, friendly components gain 6 maximum health and 5 shield. This bonus cannot stack.
+  supportEffect: 0
+  supportAmount: 3
+  description: 

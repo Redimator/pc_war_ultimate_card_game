@@ -2,9 +2,23 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+public enum AIDifficulty
+{
+    Easy,
+    Normal,
+    Hard
+}
+
 /// <summary>Chooses component lanes and support targets for the opponent.</summary>
 public class OpponentAI : MonoBehaviour
 {
+    // ======================================================================
+    // Inspector settings
+    // ======================================================================
+
+    [Header("Difficulty")]
+    [SerializeField] private AIDifficulty difficulty = AIDifficulty.Normal;
+
     [Header("Opponent Hand")]
     [SerializeField] private Transform opponentHand;
 
@@ -14,9 +28,30 @@ public class OpponentAI : MonoBehaviour
     [Header("Decision Timing")]
     [SerializeField, Min(0f)] private float decisionDelay = 0.55f;
 
-    // ----------------------------------------------------------------------
+    [Header("Easy Tuning")]
+    [SerializeField, Range(0f, 1f)] private float easySupportChance = 0.5f;
+    [SerializeField, Min(0f)] private float easyRandomness = 20f;
+
+    [Header("Hard Tuning")]
+    [SerializeField, Min(0f)] private float killBonus = 10f;
+    [SerializeField, Min(0f)] private float deathPenalty = 8f;
+    [SerializeField, Min(0f)] private float blockWeight = 1.5f;
+    [SerializeField, Min(0f)] private float directAttackWeight = 2f;
+
+    // Keep in step with the passive bonus in BattleTurnManager.
+    private const int PassiveBonus = 2;
+
+    public AIDifficulty Difficulty => difficulty;
+
+    /// <summary>For UI buttons: 0 = Easy, 1 = Normal, 2 = Hard.</summary>
+    public void SetDifficulty(int level)
+    {
+        difficulty = (AIDifficulty)Mathf.Clamp(level, 0, 2);
+    }
+
+    // ======================================================================
     // Turn planning
-    // ----------------------------------------------------------------------
+    // ======================================================================
 
     public IEnumerator PlayTurn(int componentPlays, Transform playerSlots, BattleTurnManager turnManager)
     {
@@ -44,20 +79,18 @@ public class OpponentAI : MonoBehaviour
         }
     }
 
+    // Every difficulty plays at most one support card per turn.
     private IEnumerator PlaySupport(BattleTurnManager turnManager, Transform playerSlots)
     {
-        // Limit support usage to one play each turn to keep effects readable.
-        DraggableCard supportCard = FindBestSupport();
-        if (supportCard == null)
+        if (difficulty == AIDifficulty.Easy && Random.value > easySupportChance)
             yield break;
 
-        bool targetIsPlayer;
-        DraggableCard targetCard = FindBestSupportTarget(supportCard, playerSlots, out targetIsPlayer);
-        if (targetCard == null)
+        FindSupportMove(playerSlots, out DraggableCard support, out DraggableCard target, out bool targetIsPlayer);
+        if (support == null || target == null)
             yield break;
 
         yield return new WaitForSeconds(decisionDelay * 0.6f);
-        turnManager.UseSupportCard(supportCard, targetCard, false, targetIsPlayer);
+        turnManager.UseSupportCard(support, target, false, targetIsPlayer);
     }
 
     public bool AllSlotsFilled()
@@ -74,19 +107,20 @@ public class OpponentAI : MonoBehaviour
         return true;
     }
 
-    // ----------------------------------------------------------------------
+    // ======================================================================
     // Component placement decisions
-    // ----------------------------------------------------------------------
+    // ======================================================================
 
     private void FindBestMove(Transform playerSlots, out DraggableCard bestCard, out Transform bestLane)
     {
         bestCard = null;
         bestLane = null;
-        float bestScore = float.NegativeInfinity;
-        List<DraggableCard> handCards = GetCardsInHand();
 
         if (opponentSlots == null)
             return;
+
+        float bestScore = float.NegativeInfinity;
+        List<DraggableCard> handCards = GetCardsInHand();
 
         for (int laneIndex = 0; laneIndex < opponentSlots.Length; laneIndex++)
         {
@@ -94,14 +128,14 @@ public class OpponentAI : MonoBehaviour
             if (lane == null || GetCardInSlot(lane) != null)
                 continue;
 
-            CardData playerComponent = GetPlayerComponentData(playerSlots, laneIndex);
+            CardDisplay enemy = GetPlayerComponent(playerSlots, laneIndex);
             foreach (DraggableCard card in handCards)
             {
-                CardData component = GetCardData(card);
-                if (component == null || component.cardType != CardType.Component)
+                CardDisplay own = GetCardDisplay(card);
+                if (own == null || own.Data == null || own.Data.cardType != CardType.Component)
                     continue;
 
-                float score = ScoreComponentForLane(component, playerComponent);
+                float score = ScoreMove(own, enemy);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -112,61 +146,139 @@ public class OpponentAI : MonoBehaviour
         }
     }
 
-    private static CardData GetPlayerComponentData(Transform playerSlots, int laneIndex)
+    private float ScoreMove(CardDisplay own, CardDisplay enemy)
+    {
+        CardData enemyData = enemy != null ? enemy.Data : null;
+
+        switch (difficulty)
+        {
+            case AIDifficulty.Easy:
+                // Mostly random, with a slight preference for stronger cards.
+                return GetBaseScore(own.Data) * 0.3f + Random.Range(0f, easyRandomness);
+
+            case AIDifficulty.Hard:
+                return ScoreHardMove(own, enemy) + Random.Range(0f, 0.05f);
+
+            default:
+                return ScoreNormalMove(own.Data, enemyData) + Random.Range(0f, 0.2f);
+        }
+    }
+
+    private static float GetBaseScore(CardData card)
+    {
+        return card.attack * 2f + card.defense + card.health * 0.5f;
+    }
+
+    private static float ScoreNormalMove(CardData own, CardData enemy)
+    {
+        float score = GetBaseScore(own);
+        if (enemy == null)
+            return score;
+
+        int damageDealt = Mathf.Max(1, own.attack - enemy.defense);
+        int damageTaken = Mathf.Max(1, enemy.attack - own.defense);
+        return score + damageDealt * 1.5f - damageTaken;
+    }
+
+    // Looks at current stats, passives, speed, shields, stun, and blocking.
+    private float ScoreHardMove(CardDisplay own, CardDisplay enemy)
+    {
+        float score = GetBaseScore(own.Data);
+        int ownAttack = own.CurrentAttack + GetPassiveBonus(own, ComponentPassive.CpuTurbo);
+
+        if (enemy == null)
+        {
+            int directDamage = ownAttack + GetPassiveBonus(own, ComponentPassive.GpuOverdrive);
+            return score + directDamage * directAttackWeight;
+        }
+
+        int ownDefense = own.CurrentDefense + GetPassiveBonus(own, ComponentPassive.RamFirewall);
+        int enemyAttack = enemy.CurrentAttack + GetPassiveBonus(enemy, ComponentPassive.CpuTurbo);
+        int enemyDefense = enemy.CurrentDefense + GetPassiveBonus(enemy, ComponentPassive.RamFirewall);
+
+        int damageDealt = Mathf.Max(1, ownAttack - enemyDefense);
+        int damageTaken = enemy.IsStunned ? 0 : Mathf.Max(1, enemyAttack - ownDefense);
+
+        bool canKill = damageDealt >= enemy.CurrentHealth + enemy.CurrentShield;
+        bool canDie = damageTaken >= own.CurrentHealth + own.CurrentShield;
+
+        // The faster card can destroy the slower one before it strikes back.
+        if (canKill && own.CurrentSpeed > enemy.CurrentSpeed)
+            canDie = false;
+        else if (canDie && enemy.CurrentSpeed > own.CurrentSpeed)
+            canKill = false;
+
+        // Blocking stops this card from hitting the motherboard directly.
+        int blockedDamage = enemy.IsStunned
+            ? 0
+            : enemyAttack + GetPassiveBonus(enemy, ComponentPassive.GpuOverdrive);
+
+        score += damageDealt * 1.5f - damageTaken + blockedDamage * blockWeight;
+        if (canKill) score += killBonus;
+        if (canDie) score -= deathPenalty;
+
+        return score;
+    }
+
+    private static int GetPassiveBonus(CardDisplay card, ComponentPassive passive)
+    {
+        return card.Data.componentPassive == passive ? PassiveBonus : 0;
+    }
+
+    private static CardDisplay GetPlayerComponent(Transform playerSlots, int laneIndex)
     {
         if (playerSlots == null || laneIndex >= playerSlots.childCount)
             return null;
 
-        DraggableCard card = FindComponentCard(playerSlots.GetChild(laneIndex));
-        return GetCardData(card);
+        return GetCardDisplay(FindComponentCard(playerSlots.GetChild(laneIndex)));
     }
 
-    private static float ScoreComponentForLane(CardData component, CardData playerComponent)
-    {
-        float score = component.attack * 2f + component.defense + component.health * 0.5f;
-
-        if (playerComponent != null)
-        {
-            int damageToPlayer = Mathf.Max(1, component.attack - playerComponent.defense);
-            int damageToOpponent = Mathf.Max(1, playerComponent.attack - component.defense);
-            score += damageToPlayer * 1.5f - damageToOpponent;
-        }
-
-        // Small random value makes equal choices less predictable.
-        return score + Random.Range(0f, 0.2f);
-    }
-
-    // ----------------------------------------------------------------------
+    // ======================================================================
     // Support card decisions
-    // ----------------------------------------------------------------------
+    // ======================================================================
 
-    private DraggableCard FindBestSupport()
+    // Easy and Normal only consider the first usable support card.
+    // Hard compares every support card and target.
+    private void FindSupportMove(Transform playerSlots, out DraggableCard bestSupport,
+        out DraggableCard bestTarget, out bool targetIsPlayer)
     {
-        foreach (DraggableCard card in GetCardsInHand())
-        {
-            CardData data = GetCardData(card);
-            if (data != null && data.cardType == CardType.Support && data.supportEffect != SupportEffect.None)
-                return card;
-        }
-
-        return null;
-    }
-
-    private DraggableCard FindBestSupportTarget(DraggableCard supportCard, Transform playerSlots, out bool targetIsPlayer)
-    {
-        CardData support = GetCardData(supportCard);
-        targetIsPlayer = support != null && support.supportEffect == SupportEffect.Stun;
-
-        Transform[] targetSlots = targetIsPlayer
-            ? GetChildSlots(playerSlots)
-            : opponentSlots;
-        if (targetSlots == null)
-            return null;
-
-        DraggableCard bestTarget = null;
+        bestSupport = null;
+        bestTarget = null;
+        targetIsPlayer = false;
         float bestValue = float.NegativeInfinity;
 
-        foreach (Transform lane in targetSlots)
+        foreach (DraggableCard card in GetCardsInHand())
+        {
+            CardData support = GetCardData(card);
+            if (support == null || support.cardType != CardType.Support || support.supportEffect == SupportEffect.None)
+                continue;
+
+            bool targetsPlayer = support.supportEffect == SupportEffect.Stun;
+            Transform[] slots = targetsPlayer ? GetChildSlots(playerSlots) : opponentSlots;
+
+            DraggableCard target = FindBestTarget(support, slots, out float value);
+            if (target != null && value > bestValue)
+            {
+                bestValue = value;
+                bestSupport = card;
+                bestTarget = target;
+                targetIsPlayer = targetsPlayer;
+            }
+
+            if (difficulty != AIDifficulty.Hard)
+                break;
+        }
+    }
+
+    private DraggableCard FindBestTarget(CardData support, Transform[] slots, out float bestValue)
+    {
+        DraggableCard bestTarget = null;
+        bestValue = float.NegativeInfinity;
+
+        if (slots == null)
+            return null;
+
+        foreach (Transform lane in slots)
         {
             DraggableCard card = FindComponentCard(lane);
             CardDisplay display = GetCardDisplay(card);
@@ -176,8 +288,12 @@ public class OpponentAI : MonoBehaviour
             if (support.supportEffect == SupportEffect.Heal && display.CurrentHealth >= display.Data.health)
                 continue;
 
-            float value = ScoreSupportTarget(support.supportEffect, display);
-            value += Random.Range(0f, 0.1f);
+            // Hard does not waste a stun on a card that is already stunned.
+            if (difficulty == AIDifficulty.Hard &&
+                support.supportEffect == SupportEffect.Stun && display.IsStunned)
+                continue;
+
+            float value = ScoreTarget(support, display);
             if (value > bestValue)
             {
                 bestValue = value;
@@ -186,6 +302,23 @@ public class OpponentAI : MonoBehaviour
         }
 
         return bestTarget;
+    }
+
+    private float ScoreTarget(CardData support, CardDisplay target)
+    {
+        switch (difficulty)
+        {
+            case AIDifficulty.Easy:
+                return Random.value;
+
+            case AIDifficulty.Hard:
+                // Card value comes first; target strength helps choose between targets.
+                return ScoreSupportValue(support, target) +
+                       ScoreSupportTarget(support.supportEffect, target) * 0.1f;
+
+            default:
+                return ScoreSupportTarget(support.supportEffect, target) + Random.Range(0f, 0.1f);
+        }
     }
 
     private static float ScoreSupportTarget(SupportEffect effect, CardDisplay card)
@@ -203,9 +336,28 @@ public class OpponentAI : MonoBehaviour
         };
     }
 
-    // ----------------------------------------------------------------------
+    // Rough worth of each effect, used by Hard to compare different support cards.
+    private static float ScoreSupportValue(CardData support, CardDisplay target)
+    {
+        float amount = support.supportAmount;
+        float missingHealth = Mathf.Max(0, target.Data.health - target.CurrentHealth);
+
+        return support.supportEffect switch
+        {
+            SupportEffect.Heal => Mathf.Min(missingHealth, amount) * 2f,
+            SupportEffect.AttackBuff => amount * 3f,
+            SupportEffect.DefenseBuff => amount * 2.5f,
+            SupportEffect.HealAndBuff => Mathf.Min(missingHealth, amount) + amount * 2f,
+            SupportEffect.SpeedBuff => amount * 1.5f,
+            SupportEffect.Stun => target.CurrentAttack * 2f,
+            SupportEffect.Shield => amount * 2f,
+            _ => 0f
+        };
+    }
+
+    // ======================================================================
     // Board and card lookup helpers
-    // ----------------------------------------------------------------------
+    // ======================================================================
 
     private List<DraggableCard> GetCardsInHand()
     {
@@ -215,7 +367,7 @@ public class OpponentAI : MonoBehaviour
 
         foreach (Transform handSlot in opponentHand)
         {
-            DraggableCard card = handSlot.GetComponentInChildren<DraggableCard>(true);
+            DraggableCard card = GetCardInSlot(handSlot);
             if (card != null)
                 cards.Add(card);
         }
@@ -231,6 +383,7 @@ public class OpponentAI : MonoBehaviour
         Transform[] slots = new Transform[root.childCount];
         for (int i = 0; i < root.childCount; i++)
             slots[i] = root.GetChild(i);
+
         return slots;
     }
 
@@ -258,8 +411,7 @@ public class OpponentAI : MonoBehaviour
         if (lane == null)
             return null;
 
-        DraggableCard[] cards = lane.GetComponentsInChildren<DraggableCard>(true);
-        foreach (DraggableCard card in cards)
+        foreach (DraggableCard card in lane.GetComponentsInChildren<DraggableCard>(true))
         {
             CardData data = GetCardData(card);
             if (data != null && data.cardType == CardType.Component)

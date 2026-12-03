@@ -18,5 +18,9 @@ MonoBehaviour:
   defense: 3
   health: 10
   speed: 2
-  componentPassive: 2
-  passiveDescription: Turbo Clock: gain 2 attack during combat.
+  pierce: 5
+  componentPassive: 4
+  passiveDescription: Pierce 5. Ignore up to 5 defense when attacking an enemy component.
+  supportEffect: 0
+  supportAmount: 0
+  description: 
