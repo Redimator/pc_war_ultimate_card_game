@@ -10,13 +10,10 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6288d84bf373c4844b65c92194a0aa8a, type: 3}
-  m_Name: Network Card
+  m_Name: Overclock
   m_EditorClassIdentifier: Assembly-CSharp::CardData
-  cardName: Network Card
-  cardType: 0
-  artwork: {fileID: 0}
-  description: 
-  maxHP: 9
-  damage: 2
-  defense: 2
-  supportAmount: 2
+  cardName: Overclock
+  cardType: 1
+  attack: 0
+  defense: 0
+  health: 0

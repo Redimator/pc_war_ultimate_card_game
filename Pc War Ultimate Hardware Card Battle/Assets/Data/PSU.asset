@@ -10,12 +10,10 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6288d84bf373c4844b65c92194a0aa8a, type: 3}
-  m_Name: GPU
+  m_Name: PSU
   m_EditorClassIdentifier: Assembly-CSharp::CardData
-  cardName: GPU
+  cardName: PSU
   cardType: 0
-  artwork: {fileID: 0}
   attack: 0
-  defense: 1
-  health: 0
-  deckPoints: 0
+  defense: 4
+  health: 16

@@ -6,12 +6,20 @@ using UnityEngine.UI;
 
 public class PlayerCardSpawner : MonoBehaviour
 {
+    [Header("Card Settings")]
     [SerializeField] private GameObject cardPrefab;
+    [SerializeField] private CardData[] availableCards;
     [SerializeField] private Transform[] cardSlots;
 
+    [Header("Spawn Animation")]
     [SerializeField] private float spawnDuration = 0.65f;
     [SerializeField] private float startScale = 0.65f;
     [SerializeField] private float dealDelay = 0.8f;
+
+    [Header("Rotation")]
+    [SerializeField] private float startRotation = 90f;
+    [SerializeField] private float targetRotation = 0f;
+
     [SerializeField] private bool testOnStart = true;
 
     private readonly HashSet<Transform> reservedSlots = new();
@@ -31,6 +39,12 @@ public class PlayerCardSpawner : MonoBehaviour
         if (slot == null)
         {
             Debug.Log("No empty player slots!");
+            return;
+        }
+
+        if (availableCards == null || availableCards.Length == 0)
+        {
+            Debug.LogError("No CardData assets assigned!");
             return;
         }
 
@@ -71,7 +85,6 @@ public class PlayerCardSpawner : MonoBehaviour
         RectTransform slotRect = slot as RectTransform;
 
         GameObject card = Instantiate(cardPrefab, canvas.transform);
-
         RectTransform rect = card.GetComponent<RectTransform>();
 
         if (rect == null || slotRect == null)
@@ -82,12 +95,35 @@ public class PlayerCardSpawner : MonoBehaviour
             yield break;
         }
 
+        CardDisplay display = card.GetComponent<CardDisplay>();
+
+        if (display == null)
+        {
+            Debug.LogError("Card prefab is missing CardDisplay!");
+            Destroy(card);
+            reservedSlots.Remove(slot);
+            yield break;
+        }
+
+        CardData data = availableCards[
+            Random.Range(0, availableCards.Length)
+        ];
+
+        if (data == null)
+        {
+            Debug.LogError("A CardData entry is empty!");
+            Destroy(card);
+            reservedSlots.Remove(slot);
+            yield break;
+        }
+
+        display.SetCardData(data);
+
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
 
         rect.position = transform.position;
-        rect.localRotation = Quaternion.identity;
         rect.localScale = Vector3.one * startScale;
 
         Vector3 startPosition = transform.position;
@@ -96,6 +132,7 @@ public class PlayerCardSpawner : MonoBehaviour
         Vector2 startSize = rect.rect.size;
         Vector2 targetSize = slotRect.rect.size;
 
+        rect.localRotation = Quaternion.Euler(0f, 0f, startRotation);
         rect.SetAsLastSibling();
 
         float elapsed = 0f;
@@ -119,6 +156,14 @@ public class PlayerCardSpawner : MonoBehaviour
                 eased
             );
 
+            float rotation = Mathf.LerpAngle(
+                startRotation,
+                targetRotation,
+                eased
+            );
+
+            rect.localRotation = Quaternion.Euler(0f, 0f, rotation);
+
             rect.localScale = Vector3.one * Mathf.Lerp(
                 startScale,
                 1f,
@@ -129,9 +174,6 @@ public class PlayerCardSpawner : MonoBehaviour
         }
 
         Canvas.ForceUpdateCanvases();
-
-        rect.position = slotRect.position;
-        rect.sizeDelta = slotRect.rect.size;
 
         card.transform.SetParent(slot, false);
 
