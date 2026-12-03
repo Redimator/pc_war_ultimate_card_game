@@ -19,7 +19,6 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         rect = GetComponent<RectTransform>();
     }
 
-    
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (CardDragState.IsDragging || isDragging)

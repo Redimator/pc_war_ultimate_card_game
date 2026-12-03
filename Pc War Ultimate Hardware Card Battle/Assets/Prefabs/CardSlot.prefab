@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 7121971254698934954}
   - component: {fileID: 1899322453308965851}
   - component: {fileID: 6939671791925341638}
+  - component: {fileID: 3864882348277065940}
   m_Layer: 5
   m_Name: CardSlot
   m_TagString: Untagged
@@ -113,3 +114,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 94985486efd9d524c89999797b09ac92, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
+  isPlayerSlot: 1
+--- !u!114 &3864882348277065940
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7796967516622538477}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae85e4c596e31a846badecd694350b85, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SlotHoverHighlight
+  slotImage: {fileID: 7121971254698934954}
+  emptySlotSprite: {fileID: 7179945506998364477, guid: 1e6453a2af3c5e04c8090efcf3304935, type: 3}
+  activeSlotSprite: {fileID: 3400799264651644466, guid: 79828776807eecc4384996925d58f175, type: 3}
+  activeColor: {r: 1, g: 0, b: 0.4980179, a: 1}
+  minimumOpacity: 0.3
+  maximumOpacity: 1
+  waveSpeed: 2
+  waveOffset: 1

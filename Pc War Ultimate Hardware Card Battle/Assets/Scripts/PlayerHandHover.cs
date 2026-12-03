@@ -5,16 +5,8 @@ using UnityEngine.EventSystems;
 
 public class PlayerHandHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
-    [Header("Ownership")]
-    [SerializeField] private bool isPlayerHand = true;
-
-    [Header("Player Hand")]
-    [SerializeField] private float handHoverHeight = 100f;
-    [SerializeField] private float handMoveSpeed = 8f;
-
-    [Header("Individual Card")]
-    [SerializeField] private float cardHoverHeight = 50f;
-    [SerializeField] private float cardMoveSpeed = 10f;
+    [SerializeField] private float hoverHeight = 100f;
+    [SerializeField] private float moveSpeed = 8f;
 
     private RectTransform rect;
     private Vector2 originalPosition;
@@ -28,17 +20,11 @@ public class PlayerHandHover : MonoBehaviour, IPointerEnterHandler, IPointerExit
 
     public void OnPointerEnter(PointerEventData eventData)
     {
-        if (!isPlayerHand)
-            return;
-
-        MoveHand(originalPosition + Vector2.up * handHoverHeight);
+        MoveHand(originalPosition + Vector2.up * hoverHeight);
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
-        if (!isPlayerHand)
-            return;
-
         MoveHand(originalPosition);
     }
 
@@ -57,7 +43,7 @@ public class PlayerHandHover : MonoBehaviour, IPointerEnterHandler, IPointerExit
             rect.anchoredPosition = Vector2.Lerp(
                 rect.anchoredPosition,
                 targetPosition,
-                Time.deltaTime * handMoveSpeed
+                Time.deltaTime * moveSpeed
             );
 
             yield return null;
