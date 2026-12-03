@@ -12,11 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6288d84bf373c4844b65c92194a0aa8a, type: 3}
   m_Name: Cooling
   m_EditorClassIdentifier: Assembly-CSharp::CardData
-  cardName: 
-  cardType: 0
+  cardName: Cooling
+  cardType: 1
   artwork: {fileID: 0}
-  description: 
-  maxHP: 10
-  damage: 3
+  attack: 0
   defense: 1
-  supportAmount: 2
+  health: 0
+  deckPoints: 0

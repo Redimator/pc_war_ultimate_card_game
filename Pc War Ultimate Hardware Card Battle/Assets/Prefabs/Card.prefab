@@ -86,6 +86,7 @@ GameObject:
   - component: {fileID: 3027097899049897932}
   - component: {fileID: 6000137125098336229}
   - component: {fileID: 6983274530626338257}
+  - component: {fileID: 5459618809128327564}
   m_Layer: 5
   m_Name: Panel
   m_TagString: Untagged
@@ -151,6 +152,20 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &5459618809128327564
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4824918241977180480}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e495601904459a747803902a949b2a76, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CardHover
+  hoverHeight: 20
+  moveSpeed: 10
 --- !u!1 &6087292554895059487
 GameObject:
   m_ObjectHideFlags: 0

@@ -29,6 +29,10 @@ public class DraggableCard : MonoBehaviour,
         }
 
         isDragging = true;
+        CardDragState.IsDragging = true;
+
+        GetComponentInChildren<CardHover>()?.StartDragging();
+
         parentAfterDrag = transform.parent;
 
         transform.SetParent(transform.root);
@@ -54,6 +58,10 @@ public class DraggableCard : MonoBehaviour,
         rect.anchoredPosition = Vector2.zero;
 
         cardImage.raycastTarget = true;
+
+        GetComponentInChildren<CardHover>()?.StopDragging();
+
         isDragging = false;
+        CardDragState.IsDragging = false;
     }
 }
