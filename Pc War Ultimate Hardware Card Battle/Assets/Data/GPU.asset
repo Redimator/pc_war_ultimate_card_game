@@ -17,3 +17,6 @@ MonoBehaviour:
   attack: 11
   defense: 3
   health: 12
+  speed: 3
+  componentPassive: 3
+  passiveDescription: Pixel Overdrive: deal 2 extra damage on direct motherboard attacks.

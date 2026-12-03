@@ -17,3 +17,9 @@ MonoBehaviour:
   attack: 0
   defense: 0
   health: 1
+  speed: 0
+  componentPassive: 0
+  passiveDescription: 
+  supportEffect: 1
+  supportAmount: 5
+  description: Repairs 5 health on a friendly component.

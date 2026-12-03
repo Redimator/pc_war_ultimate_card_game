@@ -1,77 +1,93 @@
-
 using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-public class PlayerHandHover : MonoBehaviour,
-    IPointerEnterHandler, IPointerExitHandler
+/// <summary>Raises the full player hand while the pointer is over its area.</summary>
+public class PlayerHandHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
-    [SerializeField] private float hoverHeight = 100f;
-    [SerializeField] private float moveSpeed = 8f;
+    [Header("Hand Hover")]
+    [SerializeField, Min(0f)] private float hoverHeight = 200f;
+    [SerializeField, Min(0.1f)] private float moveSpeed = 8f;
 
-    private RectTransform rect;
-    private Vector2 originalPosition;
+    private RectTransform handRect;
+    private Vector2 restPosition;
     private Coroutine moveCoroutine;
-
     private bool isDealing;
     private bool pointerInside;
 
     private void Awake()
     {
-        rect = GetComponent<RectTransform>();
-        originalPosition = rect.anchoredPosition;
+        handRect = GetComponent<RectTransform>();
+        if (handRect != null)
+            restPosition = handRect.anchoredPosition;
     }
 
     public void BeginDealing()
     {
         isDealing = true;
-        MoveHand(originalPosition + Vector2.up * hoverHeight);
+        UpdateHandPosition();
     }
 
     public void EndDealing()
     {
         isDealing = false;
-
-        if (!pointerInside)
-            MoveHand(originalPosition);
+        UpdateHandPosition();
     }
 
     public void OnPointerEnter(PointerEventData eventData)
     {
         pointerInside = true;
-        MoveHand(originalPosition + Vector2.up * hoverHeight);
+        UpdateHandPosition();
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
         pointerInside = false;
-
-        if (!isDealing)
-            MoveHand(originalPosition);
+        UpdateHandPosition();
     }
 
-    private void MoveHand(Vector2 targetPosition)
+    private void UpdateHandPosition()
     {
+        if (handRect == null)
+            return;
+
+        Vector2 target = isDealing || pointerInside
+            ? restPosition + Vector2.up * hoverHeight
+            : restPosition;
+
         if (moveCoroutine != null)
             StopCoroutine(moveCoroutine);
 
-        moveCoroutine = StartCoroutine(AnimateHand(targetPosition));
+        moveCoroutine = StartCoroutine(MoveHand(target));
     }
 
-    private IEnumerator AnimateHand(Vector2 targetPosition)
+    private IEnumerator MoveHand(Vector2 targetPosition)
     {
-        while (Vector2.Distance(rect.anchoredPosition, targetPosition) > 0.5f)
+        while ((handRect.anchoredPosition - targetPosition).sqrMagnitude > 0.25f)
         {
-            rect.anchoredPosition = Vector2.Lerp(
-                rect.anchoredPosition,
+            handRect.anchoredPosition = Vector2.MoveTowards(
+                handRect.anchoredPosition,
                 targetPosition,
-                Time.deltaTime * moveSpeed
-            );
-
+                moveSpeed * 100f * Time.unscaledDeltaTime);
             yield return null;
         }
 
-        rect.anchoredPosition = targetPosition;
+        handRect.anchoredPosition = targetPosition;
         moveCoroutine = null;
+    }
+
+    private void OnDisable()
+    {
+        if (moveCoroutine != null)
+        {
+            StopCoroutine(moveCoroutine);
+            moveCoroutine = null;
+        }
+
+        if (handRect != null)
+            handRect.anchoredPosition = restPosition;
+
+        pointerInside = false;
+        isDealing = false;
     }
 }

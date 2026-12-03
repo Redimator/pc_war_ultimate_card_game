@@ -26,6 +26,10 @@ public class PlayerCardSpawner : MonoBehaviour
     private readonly HashSet<Transform> reservedSlots = new();
     private readonly List<CardData> remainingCards = new();
 
+    public bool IsOpponentSpawner =>
+        cardSlots != null && cardSlots.Length > 0 &&
+        opponentDeckPoint != null && GetDeckPoint(cardSlots[0]) == opponentDeckPoint;
+
     private void Start()
     {
         ResetCardPool();
@@ -134,6 +138,123 @@ public class PlayerCardSpawner : MonoBehaviour
 
         reservedSlots.Add(slot);
         SpawnCardInstantly(slot, data);
+    }
+
+    public void DrawCards(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (FindEmptySlot() == null)
+                break;
+
+            SpawnCard();
+        }
+    }
+
+    /// <summary>Replaces every occupied hand card, favoring cards not in the current hand.</summary>
+    public bool RerollHand()
+    {
+        List<Transform> occupiedSlots = new List<Transform>();
+        List<CardData> currentHand = new List<CardData>();
+
+        foreach (Transform slot in cardSlots)
+        {
+            if (slot == null)
+                continue;
+
+            DraggableCard card = slot.GetComponentInChildren<DraggableCard>(true);
+            CardData data = GetCardData(card);
+            if (card == null || data == null)
+                continue;
+
+            occupiedSlots.Add(slot);
+            if (!currentHand.Contains(data))
+                currentHand.Add(data);
+            Destroy(card.gameObject);
+        }
+
+        if (occupiedSlots.Count == 0)
+            return false;
+
+        // Prefer cards outside the current hand so a reroll feels like a fresh draw.
+        List<CardData> drawPool = new List<CardData>();
+        List<CardData> fallbackPool = new List<CardData>();
+        AddCardsToPool(remainingCards, currentHand, drawPool);
+        AddCardsToPool(availableCards, currentHand, drawPool);
+        AddCardsToPool(currentHand, null, fallbackPool);
+
+        remainingCards.Clear();
+
+        for (int i = 0; i < occupiedSlots.Count; i++)
+        {
+            if (drawPool.Count == 0)
+            {
+                if (fallbackPool.Count > 0)
+                {
+                    drawPool.AddRange(fallbackPool);
+                    fallbackPool.Clear();
+                }
+                else
+                {
+                    AddCardsToPool(availableCards, null, drawPool);
+                }
+            }
+
+            int index = Random.Range(0, drawPool.Count);
+            CardData replacement = drawPool[index];
+            drawPool.RemoveAt(index);
+            remainingCards.Remove(replacement);
+
+            Transform slot = occupiedSlots[i];
+            reservedSlots.Add(slot);
+            SpawnCardInstantly(slot, replacement);
+        }
+
+        foreach (CardData remainingCard in drawPool)
+        {
+            if (remainingCard != null && !remainingCards.Contains(remainingCard))
+                remainingCards.Add(remainingCard);
+        }
+        foreach (CardData remainingCard in fallbackPool)
+        {
+            if (remainingCard != null && !remainingCards.Contains(remainingCard))
+                remainingCards.Add(remainingCard);
+        }
+
+        return true;
+    }
+
+    private static void AddCardsToPool(List<CardData> source, List<CardData> excluded, List<CardData> pool)
+    {
+        foreach (CardData data in source)
+        {
+            if (data == null || (excluded != null && excluded.Contains(data)) || pool.Contains(data))
+                continue;
+
+            pool.Add(data);
+        }
+    }
+
+    private static void AddCardsToPool(CardData[] source, List<CardData> excluded, List<CardData> pool)
+    {
+        if (source == null)
+            return;
+
+        foreach (CardData data in source)
+        {
+            if (data == null || (excluded != null && excluded.Contains(data)) || pool.Contains(data))
+                continue;
+
+            pool.Add(data);
+        }
+    }
+
+    private static CardData GetCardData(DraggableCard card)
+    {
+        CardDisplay display = card != null
+            ? card.GetComponentInChildren<CardDisplay>(true)
+            : null;
+        return display != null ? display.Data : null;
     }
 
     public void SpawnFiveCards()
@@ -250,6 +371,8 @@ public class PlayerCardSpawner : MonoBehaviour
         rect.anchoredPosition = Vector2.zero;
         rect.localRotation = Quaternion.identity;
         rect.localScale = finalCardScale;
+
+        card.GetComponentInChildren<CardHover>(true)?.RefreshRestPosition();
 
         LayoutRebuilder.ForceRebuildLayoutImmediate(
             slot as RectTransform

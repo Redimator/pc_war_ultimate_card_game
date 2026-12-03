@@ -17,3 +17,6 @@ MonoBehaviour:
   attack: 1
   defense: 4
   health: 16
+  speed: 1
+  componentPassive: 0
+  passiveDescription: 

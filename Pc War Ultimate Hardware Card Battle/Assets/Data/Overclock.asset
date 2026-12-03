@@ -17,3 +17,9 @@ MonoBehaviour:
   attack: 1
   defense: 0
   health: 1
+  speed: 0
+  componentPassive: 0
+  passiveDescription: 
+  supportEffect: 2
+  supportAmount: 3
+  description: Adds 3 attack to a friendly component for the rest of the game.

@@ -17,3 +17,6 @@ MonoBehaviour:
   attack: 5
   defense: 3
   health: 10
+  speed: 2
+  componentPassive: 2
+  passiveDescription: Turbo Clock: gain 2 attack during combat.

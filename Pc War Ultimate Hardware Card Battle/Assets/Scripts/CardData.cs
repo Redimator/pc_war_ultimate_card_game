@@ -7,6 +7,26 @@ public enum CardType
     Support
 }
 
+public enum SupportEffect
+{
+    None,
+    Heal,
+    AttackBuff,
+    DefenseBuff,
+    HealAndBuff,
+    SpeedBuff,
+    Stun,
+    Shield
+}
+
+public enum ComponentPassive
+{
+    None,
+    RamFirewall,
+    CpuTurbo,
+    GpuOverdrive
+}
+
 [CreateAssetMenu(fileName = "NewCard", menuName = "Card Game/Card Data")]
 public class CardData : ScriptableObject
 {
@@ -16,4 +36,14 @@ public class CardData : ScriptableObject
     public int attack;
     public int defense;
     public int health;
+    [Min(0)] public int speed = 1;
+
+    [Header("Component Passive")]
+    public ComponentPassive componentPassive;
+    [TextArea] public string passiveDescription;
+
+    [Header("Support Ability")]
+    public SupportEffect supportEffect;
+    [Min(0)] public int supportAmount = 3;
+    [TextArea] public string description;
 }

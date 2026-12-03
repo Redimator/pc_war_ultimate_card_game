@@ -14,6 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CardData
   cardName: RAM
   cardType: 0
-  attack: 3
+  attack: 6
   defense: 1
   health: 7
+  speed: 1
+  componentPassive: 1
+  passiveDescription: 
+  supportEffect: 5
+  supportAmount: 5
+  description: 

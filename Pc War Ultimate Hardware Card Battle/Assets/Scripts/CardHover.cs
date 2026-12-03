@@ -1,94 +1,126 @@
-
 using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
+/// <summary>Raises one card while the pointer is over its player-side slot.</summary>
 public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
-    [SerializeField] private float hoverHeight = 20f;
-    [SerializeField] private float moveSpeed = 10f;
+    [Header("Hover Motion")]
+    [SerializeField, Min(0f)] private float hoverHeight = 20f;
+    [SerializeField, Min(0.1f)] private float moveSpeed = 10f;
 
-    private RectTransform rect;
-    private Vector2 originalPosition;
+    private RectTransform rectTransform;
+    private Vector2 restPosition;
     private Coroutine moveCoroutine;
-    private bool isHovering;
     private bool isDragging;
+    private bool pointerInside;
 
     private void Awake()
     {
-        rect = GetComponent<RectTransform>();
+        rectTransform = GetComponent<RectTransform>();
+        if (rectTransform != null)
+            restPosition = rectTransform.anchoredPosition;
     }
 
     public void OnPointerEnter(PointerEventData eventData)
     {
-        if (CardDragState.IsDragging || isDragging)
+        pointerInside = true;
+        if (isDragging || CardDragState.IsDragging || !IsInPlayerSlot())
             return;
 
-        CardSlot slot = GetComponentInParent<CardSlot>();
-
-        if (slot == null || !slot.isPlayerSlot)
-            return;
-
-        if (isHovering)
-            return;
-
-        isHovering = true;
-        originalPosition = rect.anchoredPosition;
-
-        MoveCard(originalPosition + Vector2.up * hoverHeight);
+        MoveTo(restPosition + Vector2.up * hoverHeight);
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
-        if (CardDragState.IsDragging || isDragging)
-            return;
-
-        if (!isHovering)
-            return;
-
-        isHovering = false;
-        MoveCard(originalPosition);
+        pointerInside = false;
+        if (!isDragging)
+            MoveTo(restPosition);
     }
 
     public void StartDragging()
     {
         isDragging = true;
-        isHovering = false;
-
-        if (moveCoroutine != null)
-            StopCoroutine(moveCoroutine);
-
-        rect.anchoredPosition = originalPosition;
+        pointerInside = false;
+        StopMovement();
+        if (rectTransform != null)
+        {
+            // Remove any hover offset before the drag changes the card's parent.
+            rectTransform.anchoredPosition = restPosition;
+        }
     }
 
     public void StopDragging()
     {
         isDragging = false;
-        originalPosition = rect.anchoredPosition;
-    }
-
-    private void MoveCard(Vector2 targetPosition)
-    {
-        if (moveCoroutine != null)
-            StopCoroutine(moveCoroutine);
-
-        moveCoroutine = StartCoroutine(AnimateCard(targetPosition));
-    }
-
-    private IEnumerator AnimateCard(Vector2 targetPosition)
-    {
-        while (Vector2.Distance(rect.anchoredPosition, targetPosition) > 0.5f)
+        if (rectTransform != null)
         {
-            rect.anchoredPosition = Vector2.Lerp(
-                rect.anchoredPosition,
-                targetPosition,
-                Time.deltaTime * moveSpeed
-            );
+            restPosition = rectTransform.anchoredPosition;
+            if (pointerInside && IsInPlayerSlot())
+            {
+                MoveTo(restPosition + Vector2.up * hoverHeight);
+            }
+        }
+    }
 
+    /// <summary>Refreshes the resting position after the card is placed in a slot.</summary>
+    public void RefreshRestPosition()
+    {
+        if (rectTransform == null)
+            rectTransform = GetComponent<RectTransform>();
+
+        if (rectTransform == null)
+            return;
+
+        StopMovement();
+        restPosition = rectTransform.anchoredPosition;
+    }
+
+    private bool IsInPlayerSlot()
+    {
+        CardSlot slot = GetComponentInParent<CardSlot>();
+        return slot != null && slot.isPlayerSlot;
+    }
+
+    private void MoveTo(Vector2 target)
+    {
+        if (rectTransform == null)
+            return;
+
+        StopMovement();
+        moveCoroutine = StartCoroutine(AnimateTo(target));
+    }
+
+    private IEnumerator AnimateTo(Vector2 target)
+    {
+        while ((rectTransform.anchoredPosition - target).sqrMagnitude > 0.25f)
+        {
+            rectTransform.anchoredPosition = Vector2.MoveTowards(
+                rectTransform.anchoredPosition,
+                target,
+                moveSpeed * 100f * Time.unscaledDeltaTime);
             yield return null;
         }
 
-        rect.anchoredPosition = targetPosition;
+        rectTransform.anchoredPosition = target;
         moveCoroutine = null;
+    }
+
+    private void StopMovement()
+    {
+        if (moveCoroutine == null)
+            return;
+
+        StopCoroutine(moveCoroutine);
+        moveCoroutine = null;
+    }
+
+    private void OnDisable()
+    {
+        StopMovement();
+        if (rectTransform != null)
+            rectTransform.anchoredPosition = restPosition;
+        isDragging = false;
+        pointerInside = false;
     }
 }
