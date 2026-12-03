@@ -11,6 +11,32 @@ public class CardDisplay : MonoBehaviour
     private const float FeedbackStrength = 0.78f;
     private const int SsdMaxStacks = 10;
 
+    [Header("Shield Visual")]
+    [SerializeField] private Material shieldEffectMaterial;
+    [SerializeField] private Color shieldEffectColor =
+        new Color(0.18f, 0.82f, 1f, 1f);
+    [SerializeField, Range(0.01f, 0.2f)] private float shieldCornerRadius = 0.075f;
+    [SerializeField, Range(0.01f, 0.1f)] private float shieldRimThickness = 0.035f;
+    [SerializeField, Range(0f, 1f)] private float shieldRimOpacity = 0.82f;
+    [SerializeField, Range(0f, 0.5f)] private float shieldSurfaceOpacity = 0.08f;
+    [SerializeField, Min(0f)] private float shieldFlowSpeed = 0.9f;
+
+    [Header("Stun and Immunity Visuals")]
+    [SerializeField] private Color stunDimColor =
+        new Color(0.02f, 0.025f, 0.08f, 0.52f);
+    [SerializeField] private Sprite stunIcon;
+    [SerializeField] private Vector2 stunIconSize = new Vector2(44f, 44f);
+    [SerializeField] private Material immunityEffectMaterial;
+    [SerializeField] private Color immunityEffectColor =
+        new Color(0.55f, 0.9f, 1f, 0.72f);
+    [SerializeField, Range(0.01f, 0.2f)] private float immunityCornerRadius = 0.075f;
+    [SerializeField, Range(0f, 0.4f)] private float immunitySurfaceOpacity = 0.13f;
+    [SerializeField, Range(0f, 1f)] private float immunityEdgeOpacity = 0.34f;
+    [SerializeField, Min(0f)] private float immunityFlowSpeed = 0.55f;
+    [SerializeField] private Sprite immunityEyeIcon;
+    [SerializeField] private Vector2 immunityIconSize = new Vector2(54f, 36f);
+    [SerializeField, Min(0f)] private float combinedStatusIconOffset = 16f;
+
     public TMP_Text nameText;
     public TMP_Text attackText;
     public TMP_Text defenseText;
@@ -32,6 +58,15 @@ public class CardDisplay : MonoBehaviour
     private Graphic[] cardGraphics;
     private Color[] originalGraphicColors;
     private Coroutine feedbackCoroutine;
+    private Image shieldEffectImage;
+    private Material shieldMaterialInstance;
+    private Image stunDimImage;
+    private Image stunIconImage;
+    private RectTransform stunIconRect;
+    private Image immunityEffectImage;
+    private Image immunityIconImage;
+    private RectTransform immunityIconRect;
+    private Material immunityMaterialInstance;
 
     private bool hddImmunityUsed;
     private bool immunityTriggeredThisRound;
@@ -42,6 +77,14 @@ public class CardDisplay : MonoBehaviour
     private void Awake()
     {
         CacheCardGraphics();
+        CreateShieldEffect();
+        CreateStatusEffects();
+    }
+
+    private void OnDestroy()
+    {
+        DestroyRuntimeMaterial(shieldMaterialInstance);
+        DestroyRuntimeMaterial(immunityMaterialInstance);
     }
 
     public void SetCardData(CardData data)
@@ -340,6 +383,201 @@ public class CardDisplay : MonoBehaviour
 
         if (healthText != null)
             healthText.text = CurrentHealth.ToString();
+
+        if (shieldEffectImage != null)
+            shieldEffectImage.enabled = CurrentShield > 0 && !IsImmune;
+
+        bool stunned = IsStunned;
+        bool immune = IsImmune;
+
+        if (stunDimImage != null)
+            stunDimImage.enabled = stunned;
+
+        if (stunIconImage != null)
+            stunIconImage.enabled = stunned && stunIcon != null;
+
+        if (immunityEffectImage != null)
+            immunityEffectImage.enabled = immune && immunityMaterialInstance != null;
+
+        if (immunityIconImage != null)
+            immunityIconImage.enabled = immune && immunityEyeIcon != null;
+
+        UpdateStatusIconPositions(stunned, immune);
+    }
+
+    private void CreateShieldEffect()
+    {
+        if (shieldEffectMaterial == null)
+            return;
+
+        RectTransform cardRect = GetComponent<RectTransform>();
+        if (cardRect == null)
+            return;
+
+        Transform effectParent = GetStatusEffectParent(cardRect);
+
+        GameObject effectObject = new GameObject(
+            "ShieldEffect",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        effectObject.layer = gameObject.layer;
+        effectObject.transform.SetParent(effectParent, false);
+        effectObject.transform.SetAsLastSibling();
+
+        RectTransform effectRect = effectObject.GetComponent<RectTransform>();
+        effectRect.anchorMin = Vector2.zero;
+        effectRect.anchorMax = Vector2.one;
+        effectRect.offsetMin = Vector2.zero;
+        effectRect.offsetMax = Vector2.zero;
+
+        shieldEffectImage = effectObject.GetComponent<Image>();
+        shieldEffectImage.color = Color.white;
+        shieldEffectImage.raycastTarget = false;
+        shieldEffectImage.maskable = true;
+
+        shieldMaterialInstance = new Material(shieldEffectMaterial);
+        shieldMaterialInstance.SetColor("_ShieldColor", shieldEffectColor);
+        shieldMaterialInstance.SetFloat("_CornerRadius", shieldCornerRadius);
+        shieldMaterialInstance.SetFloat("_RimThickness", shieldRimThickness);
+        shieldMaterialInstance.SetFloat("_RimOpacity", shieldRimOpacity);
+        shieldMaterialInstance.SetFloat("_SurfaceOpacity", shieldSurfaceOpacity);
+        shieldMaterialInstance.SetFloat("_FlowSpeed", shieldFlowSpeed);
+        shieldEffectImage.material = shieldMaterialInstance;
+        shieldEffectImage.enabled = false;
+    }
+
+    private void CreateStatusEffects()
+    {
+        RectTransform cardRect = GetComponent<RectTransform>();
+        if (cardRect == null)
+            return;
+
+        Transform effectParent = GetStatusEffectParent(cardRect);
+
+        // The immunity film sits below the stun dimmer so both statuses remain
+        // legible when a card is stunned and immune at the same time.
+        immunityEffectImage = CreateOverlayImage(
+            "ImmunityEffect",
+            effectParent,
+            null,
+            Color.white,
+            true,
+            Vector2.zero);
+
+        if (immunityEffectMaterial != null)
+        {
+            immunityMaterialInstance = new Material(immunityEffectMaterial);
+            immunityMaterialInstance.SetColor("_ImmuneColor", immunityEffectColor);
+            immunityMaterialInstance.SetFloat("_CornerRadius", immunityCornerRadius);
+            immunityMaterialInstance.SetFloat("_SurfaceOpacity", immunitySurfaceOpacity);
+            immunityMaterialInstance.SetFloat("_EdgeOpacity", immunityEdgeOpacity);
+            immunityMaterialInstance.SetFloat("_FlowSpeed", immunityFlowSpeed);
+            immunityEffectImage.material = immunityMaterialInstance;
+        }
+
+        stunDimImage = CreateOverlayImage(
+            "StunDimOverlay",
+            effectParent,
+            null,
+            stunDimColor,
+            true,
+            Vector2.zero);
+
+        stunIconImage = CreateOverlayImage(
+            "StunIcon",
+            effectParent,
+            stunIcon,
+            Color.white,
+            false,
+            stunIconSize);
+        stunIconRect = stunIconImage.rectTransform;
+
+        immunityIconImage = CreateOverlayImage(
+            "ImmunityEyeIcon",
+            effectParent,
+            immunityEyeIcon,
+            Color.white,
+            false,
+            immunityIconSize);
+        immunityIconRect = immunityIconImage.rectTransform;
+    }
+
+    private Transform GetStatusEffectParent(RectTransform fallback)
+    {
+        CardHover cardHover = GetComponentInChildren<CardHover>(true);
+        return cardHover != null ? cardHover.transform : fallback;
+    }
+
+    private Image CreateOverlayImage(
+        string objectName,
+        Transform parent,
+        Sprite sprite,
+        Color color,
+        bool stretchToCard,
+        Vector2 size)
+    {
+        GameObject overlayObject = new GameObject(
+            objectName,
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        overlayObject.layer = gameObject.layer;
+        overlayObject.transform.SetParent(parent, false);
+        overlayObject.transform.SetAsLastSibling();
+
+        RectTransform overlayRect = overlayObject.GetComponent<RectTransform>();
+        if (stretchToCard)
+        {
+            overlayRect.anchorMin = Vector2.zero;
+            overlayRect.anchorMax = Vector2.one;
+            overlayRect.offsetMin = Vector2.zero;
+            overlayRect.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            overlayRect.anchorMin = new Vector2(0.5f, 0.5f);
+            overlayRect.anchorMax = new Vector2(0.5f, 0.5f);
+            overlayRect.anchoredPosition = Vector2.zero;
+            overlayRect.sizeDelta = size;
+        }
+
+        Image overlayImage = overlayObject.GetComponent<Image>();
+        overlayImage.sprite = sprite;
+        overlayImage.color = color;
+        overlayImage.raycastTarget = false;
+        overlayImage.maskable = true;
+        overlayImage.preserveAspect = !stretchToCard;
+        overlayImage.enabled = false;
+        return overlayImage;
+    }
+
+    private void UpdateStatusIconPositions(bool stunned, bool immune)
+    {
+        if (stunIconRect == null || immunityIconRect == null)
+            return;
+
+        if (stunned && immune)
+        {
+            stunIconRect.anchoredPosition = Vector2.up * combinedStatusIconOffset;
+            immunityIconRect.anchoredPosition = Vector2.down * combinedStatusIconOffset;
+        }
+        else
+        {
+            stunIconRect.anchoredPosition = Vector2.zero;
+            immunityIconRect.anchoredPosition = Vector2.zero;
+        }
+    }
+
+    private static void DestroyRuntimeMaterial(Material material)
+    {
+        if (material == null)
+            return;
+
+        if (Application.isPlaying)
+            Destroy(material);
+        else
+            DestroyImmediate(material);
     }
 
     private void CacheCardGraphics()

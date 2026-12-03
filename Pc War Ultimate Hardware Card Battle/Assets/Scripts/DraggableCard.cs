@@ -103,7 +103,21 @@ public class DraggableCard : MonoBehaviour,
             return;
 
         CardSlot slot = GetComponentInParent<CardSlot>();
-        bool isOpponentCard = slot != null && !slot.isPlayerSlot;
-        BattleTurnManager.Instance?.ShowCardDetails(display, isOpponentCard);
+        BattleTurnManager manager = BattleTurnManager.Instance;
+
+        // Opponent hand slots are face-down and must not reveal card details.
+        // Only show an opponent card's details after it reaches a battle lane.
+        if (slot != null && !slot.isPlayerSlot)
+        {
+            if (manager != null &&
+                manager.IsOpponentBattleSlot(slot.transform))
+            {
+                manager.ShowCardDetails(display, true);
+            }
+
+            return;
+        }
+
+        manager?.ShowCardDetails(display);
     }
 }

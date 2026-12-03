@@ -908,7 +908,7 @@ MonoBehaviour:
   m_text: 'WIN: Reduce the opponent''s motherboard to 0 HP.
 
 
-    1. DEPLOY - Drag up to 2 components from your hand into empty lanes each turn.
+    1. DEPLOY - Drag up components from your hand into empty lanes each turn.
 
 
     2. SUPPORT - Play 1 per turn on a friendly component. EMP stuns an enemy. Heal, buff, add shields, or boost speed.
@@ -917,10 +917,10 @@ MonoBehaviour:
     3. INSPECT & FIGHT - Tap any card for its stats and passive. Speed attacks first; stun skips an attack; Pierce lowers defense; shields absorb damage.
 
 
-    4. END TURN - Both sides draw 2. Survivors attack the motherboard through clear lanes. Losing a component costs 2 motherboard HP.
+    4. END TURN - Both sides draw 10. Survivors attack the motherboard through clear lanes. Losing a component costs 2 motherboard HP.
 
 
-    REROLL - Start with 2 charges. Reroll your hand; destroy an enemy component to earn 1 charge, up to 2.
+    REROLL - Start with 3 charges. Reroll your hand; destroy an enemy component to earn 1 charge.
 
 
     Strategize your way to defeat your Opponent! Enjoy
@@ -2018,7 +2018,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: REROLL (2/2)
+  m_text: REROLL (3/3)
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -2150,8 +2150,8 @@ MonoBehaviour:
   startingMotherboardHealth: 100
   componentPlaysPerTurn: 10
   supportPlaysPerTurn: 10
-  cardsDrawnPerTurn: 2
-  maximumRerolls: 2
+  cardsDrawnPerTurn: 1
+  maximumRerolls: 3
   motherboardPenaltyForLostComponent: 2
   turnChangeDelay: 0.55
 --- !u!114 &610847195
@@ -2174,7 +2174,7 @@ MonoBehaviour:
   - {fileID: 2051836574}
   decisionDelay: 0.65
   easySupportChance: 0.5
-  easyRandomness: 20
+  easyRandomness: 15
   killBonus: 10
   deathPenalty: 8
   blockWeight: 1.5
@@ -2806,7 +2806,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 952415228}
-  m_LocalRotation: {x: -0, y: -0, z: 0.7071068, w: 0.7071068}
+  m_LocalRotation: {x: 0.7071068, y: -0.7071068, z: 0, w: 0}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -2814,7 +2814,7 @@ RectTransform:
   - {fileID: 295141963}
   - {fileID: 131141538}
   m_Father: {fileID: 2121347467}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 90}
+  m_LocalEulerAnglesHint: {x: 180, y: 0, z: 90}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}

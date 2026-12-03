@@ -966,6 +966,25 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 37f73feb21cc770499709326df4bb896, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CardDisplay
+  shieldEffectMaterial: {fileID: 2100000, guid: 8b5c6e03e43e41bb92c55f413cadf3b9, type: 2}
+  shieldEffectColor: {r: 0.18, g: 0.82, b: 1, a: 1}
+  shieldCornerRadius: 0.075
+  shieldRimThickness: 0.035
+  shieldRimOpacity: 0.82
+  shieldSurfaceOpacity: 0.08
+  shieldFlowSpeed: 0.9
+  stunDimColor: {r: 0.1254902, g: 0.019607844, b: 0.09411765, a: 0.6666667}
+  stunIcon: {fileID: -7238607039471267272, guid: 420c906086fdfe442bb1c2432fcd4685, type: 3}
+  stunIconSize: {x: 44, y: 44}
+  immunityEffectMaterial: {fileID: 2100000, guid: 639bbb9c227b43e69637d15f8e2ae898, type: 2}
+  immunityEffectColor: {r: 0.55, g: 0.9, b: 1, a: 0.72}
+  immunityCornerRadius: 0.075
+  immunitySurfaceOpacity: 0.13
+  immunityEdgeOpacity: 0.34
+  immunityFlowSpeed: 0.55
+  immunityEyeIcon: {fileID: 6508652499765965283, guid: b4bfb5df0ff952b44a3dadcbf1e8aa7a, type: 3}
+  immunityIconSize: {x: 54, y: 36}
+  combinedStatusIconOffset: 16
   nameText: {fileID: 8133058430848762601}
   attackText: {fileID: 3153326595634443273}
   defenseText: {fileID: 8726380230298372430}

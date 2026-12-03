@@ -74,6 +74,7 @@ public class BattleTurnManager : MonoBehaviour
 
     public int PlayerMotherboardMaxHealth => startingMotherboardHealth;
     public int OpponentMotherboardMaxHealth => startingMotherboardHealth;
+    public int MaximumRerolls => Mathf.Max(0, maximumRerolls);
 
     public int ComponentPlaysPerTurn => componentPlaysPerTurn;
 
@@ -153,7 +154,7 @@ public class BattleTurnManager : MonoBehaviour
 
     private void InitializeBattleState()
     {
-        rerollsRemaining = maximumRerolls;
+        rerollsRemaining = MaximumRerolls;
         PlayerMotherboardHealth = startingMotherboardHealth;
         OpponentMotherboardHealth = startingMotherboardHealth;
     }
@@ -866,7 +867,7 @@ public class BattleTurnManager : MonoBehaviour
 
     private void RewardRerollForDestroyedOpponentComponent()
     {
-        if (rerollsRemaining >= maximumRerolls)
+        if (rerollsRemaining >= MaximumRerolls)
             return;
 
         rerollsRemaining++;

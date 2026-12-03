@@ -19,9 +19,6 @@ public class CardGameUI : MonoBehaviour
         "Fights the opposing component in its lane. If it wins, it can damage the opponent's motherboard.";
     private const string SupportUsageHint = "Drag this card onto a friendly component to use it.";
 
-    // Shown on the reroll button. Keep in step with Maximum Rerolls on BattleTurnManager.
-    private const int MaximumRerolls = 2;
-
     // ======================================================================
     // Inspector references
     // ======================================================================
@@ -64,6 +61,7 @@ public class CardGameUI : MonoBehaviour
     private Coroutine noticeCoroutine;
     private bool initialized;
     private bool canUseReroll = true;
+    private int maximumRerolls;
 
     // ======================================================================
     // Unity lifecycle and setup
@@ -84,6 +82,7 @@ public class CardGameUI : MonoBehaviour
         {
             BindButton(endTurnButton, turnManager.EndPlayerTurn);
             BindButton(rerollButton, turnManager.RerollHand);
+            maximumRerolls = turnManager.MaximumRerolls;
         }
 
         BindButton(closeDetailsButton, HideCardDetails);
@@ -109,7 +108,7 @@ public class CardGameUI : MonoBehaviour
         // the tutorial at any time with its button.
         HideTutorial();
 
-        SetRerolls(MaximumRerolls, canUseReroll);
+        SetRerolls(maximumRerolls, canUseReroll);
         initialized = true;
     }
 
@@ -146,8 +145,11 @@ public class CardGameUI : MonoBehaviour
     public void SetRerolls(int remaining, bool canReroll)
     {
         canUseReroll = canReroll;
-        SetText(rerollButtonLabel, $"REROLL ({remaining}/{MaximumRerolls})");
-        SetInteractable(rerollButton, canUseReroll && remaining > 0);
+        int displayedRemaining = Mathf.Clamp(remaining, 0, maximumRerolls);
+        SetText(
+            rerollButtonLabel,
+            $"REROLL ({displayedRemaining}/{maximumRerolls})");
+        SetInteractable(rerollButton, canUseReroll && displayedRemaining > 0);
     }
 
     // ======================================================================
