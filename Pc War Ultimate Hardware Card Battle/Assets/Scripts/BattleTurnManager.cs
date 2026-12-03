@@ -11,13 +11,30 @@ public class BattleTurnManager : MonoBehaviour
     private const float ShortNoticeDuration = 1.5f;
     private const float RewardNoticeDuration = 1.6f;
 
-    private bool playerGpuBonusUsed;
-    private bool opponentGpuBonusUsed;
-    private bool playerPsuBonusUsed;
-    private bool opponentPsuBonusUsed;
-
-    private readonly HashSet<CardDisplay> processedDeployments =
+    private readonly HashSet<CardDisplay> cardsWithDeploymentAuras =
         new HashSet<CardDisplay>();
+
+    private struct DeploymentBonuses
+    {
+        public int attack;
+        public int defense;
+        public int maxHealth;
+        public int speed;
+        public int pierce;
+        public int shield;
+
+        public void Add(int attack = 0, int defense = 0,
+            int maxHealth = 0, int speed = 0, int pierce = 0,
+            int shield = 0)
+        {
+            this.attack += attack;
+            this.defense += defense;
+            this.maxHealth += maxHealth;
+            this.speed += speed;
+            this.pierce += pierce;
+            this.shield += shield;
+        }
+    }
 
     private static readonly Color PlayerTurnColor =
         new Color(0.45f, 0.9f, 0.65f);
@@ -108,6 +125,7 @@ public class BattleTurnManager : MonoBehaviour
         FindSceneReferences();
         InitializeBattleState();
         InitializeSceneUI();
+        RefreshDeploymentPassives();
     }
 
     private void OnDestroy()
@@ -222,7 +240,14 @@ public class BattleTurnManager : MonoBehaviour
         DraggableCard card,
         CardSlot destination)
     {
-        if (!CanPlayerAct || card == null || destination == null)
+        if (card == null || destination == null)
+            return;
+
+        // A drag can also move a component off the board or swap one back
+        // into the hand. Refresh both sides before deciding what was played.
+        RefreshDeploymentPassives();
+
+        if (!CanPlayerAct)
             return;
 
         CardData data = GetCardData(card);
@@ -247,13 +272,6 @@ public class BattleTurnManager : MonoBehaviour
         }
 
         playerComponentPlays++;
-
-        CardDisplay display = GetCardDisplay(card);
-
-        ApplyNewPassiveOnDeployment(
-            display,
-            destination.transform,
-            true);
     }
 
     public void ShowCardDetails(
@@ -266,117 +284,6 @@ public class BattleTurnManager : MonoBehaviour
     // ======================================================================
     // Component deployment passives
     // ======================================================================
-
-    private void ApplyNewPassiveOnDeployment(
-        CardDisplay deployed,
-        Transform deployedLane,
-        bool isPlayer)
-    {
-        if (deployed == null || deployed.Data == null ||
-            deployed.Data.cardType != CardType.Component)
-        {
-            return;
-        }
-
-        // Track the actual CardDisplay reference, not an instance ID.
-        if (!processedDeployments.Add(deployed))
-            return;
-
-        Transform friendlyRow =
-            isPlayer ? playerBattleSlot : opponentBattleSlot;
-
-        Transform enemyRow =
-            isPlayer ? opponentBattleSlot : playerBattleSlot;
-
-        List<CardDisplay> friendlyCards =
-            GetDeployedDisplays(friendlyRow);
-
-        // Include the newly deployed card even if its parent has not
-        // been updated yet by the card placement script.
-        if (!friendlyCards.Contains(deployed))
-            friendlyCards.Add(deployed);
-
-        CardDisplay sameLaneOpponent = null;
-
-        if (friendlyRow != null &&
-            enemyRow != null &&
-            deployedLane != null)
-        {
-            int laneIndex = deployedLane.GetSiblingIndex();
-
-            if (laneIndex >= 0 && laneIndex < enemyRow.childCount)
-            {
-                DraggableCard enemyCard =
-                    FindComponentCard(enemyRow.GetChild(laneIndex));
-
-                sameLaneOpponent = GetCardDisplay(enemyCard);
-            }
-        }
-
-        bool applyGpu = false;
-        bool applyPsu = false;
-
-        if (deployed.Data.componentPassive ==
-            ComponentPassive.GpuTeamBoost)
-        {
-            if (isPlayer && !playerGpuBonusUsed)
-            {
-                playerGpuBonusUsed = true;
-                applyGpu = true;
-            }
-            else if (!isPlayer && !opponentGpuBonusUsed)
-            {
-                opponentGpuBonusUsed = true;
-                applyGpu = true;
-            }
-        }
-
-        if (deployed.Data.componentPassive ==
-            ComponentPassive.PsuPower)
-        {
-            if (isPlayer && !playerPsuBonusUsed)
-            {
-                playerPsuBonusUsed = true;
-                applyPsu = true;
-            }
-            else if (!isPlayer && !opponentPsuBonusUsed)
-            {
-                opponentPsuBonusUsed = true;
-                applyPsu = true;
-            }
-        }
-
-        deployed.ApplyDeploymentPassive(
-            friendlyCards,
-            sameLaneOpponent,
-            applyGpu,
-            applyPsu);
-
-        RefreshRamSpeedBonus(friendlyRow);
-    }
-
-    private void ProcessOpponentDeployments()
-    {
-        if (opponentBattleSlot == null)
-            return;
-
-        for (int i = 0; i < opponentBattleSlot.childCount; i++)
-        {
-            Transform lane = opponentBattleSlot.GetChild(i);
-            DraggableCard card = FindComponentCard(lane);
-
-            if (card == null)
-                continue;
-
-            CardDisplay display = GetCardDisplay(card);
-
-            if (display != null &&
-                !processedDeployments.Contains(display))
-            {
-                ApplyNewPassiveOnDeployment(display, lane, false);
-            }
-        }
-    }
 
     private static List<CardDisplay> GetDeployedDisplays(Transform row)
     {
@@ -397,26 +304,131 @@ public class BattleTurnManager : MonoBehaviour
         return displays;
     }
 
-    private void RefreshRamSpeedBonus(Transform row)
+    private void RefreshDeploymentPassives()
     {
-        if (row == null)
-            return;
+        List<CardDisplay> playerCards = GetDeployedDisplays(playerBattleSlot);
+        List<CardDisplay> opponentCards = GetDeployedDisplays(opponentBattleSlot);
+        var desired = new Dictionary<CardDisplay, DeploymentBonuses>();
 
-        List<CardDisplay> deployedCards = GetDeployedDisplays(row);
+        foreach (CardDisplay card in playerCards)
+            desired[card] = new DeploymentBonuses();
+        foreach (CardDisplay card in opponentCards)
+            desired[card] = new DeploymentBonuses();
+
+        AddTeamPassiveBonuses(
+            playerCards, opponentBattleSlot, desired);
+        AddTeamPassiveBonuses(
+            opponentCards, playerBattleSlot, desired);
+
+        // Cards that left a slot still remember their previous aura values.
+        // Explicitly clear them so swapping or removing a source is reversible.
+        var updates = new HashSet<CardDisplay>(cardsWithDeploymentAuras);
+        foreach (CardDisplay card in desired.Keys)
+            updates.Add(card);
+
+        foreach (CardDisplay card in updates)
+        {
+            if (card == null)
+                continue;
+
+            desired.TryGetValue(card, out DeploymentBonuses bonuses);
+            card.SetDeploymentAuraStats(
+                bonuses.attack,
+                bonuses.defense,
+                bonuses.maxHealth,
+                bonuses.speed,
+                bonuses.pierce,
+                bonuses.shield);
+        }
+
+        cardsWithDeploymentAuras.Clear();
+        foreach (CardDisplay card in desired.Keys)
+            cardsWithDeploymentAuras.Add(card);
+    }
+
+    private void AddTeamPassiveBonuses(
+        List<CardDisplay> team,
+        Transform enemyRow,
+        Dictionary<CardDisplay, DeploymentBonuses> desired)
+    {
+        CardDisplay activeGpu = null;
+        CardDisplay activePsu = null;
         bool hasRam = false;
 
-        foreach (CardDisplay card in deployedCards)
+        foreach (CardDisplay card in team)
         {
-            if (card.Data != null &&
-                card.Data.componentPassive == ComponentPassive.RamSpeed)
+            if (card.Data == null)
+                continue;
+
+            switch (card.Data.componentPassive)
             {
-                hasRam = true;
-                break;
+                case ComponentPassive.GpuTeamBoost:
+                    if (activeGpu == null)
+                        activeGpu = card;
+                    break;
+                case ComponentPassive.PsuPower:
+                    if (activePsu == null)
+                        activePsu = card;
+                    break;
+                case ComponentPassive.RamSpeed:
+                    hasRam = true;
+                    break;
             }
         }
 
-        foreach (CardDisplay card in deployedCards)
-            card.SetRamSpeedBonus(hasRam);
+        foreach (CardDisplay card in team)
+        {
+            DeploymentBonuses bonuses = desired[card];
+
+            if (activeGpu != null)
+            {
+                bonuses.Add(attack: 6);
+                if (card == activeGpu)
+                    bonuses.Add(speed: 2, pierce: 3);
+            }
+
+            if (activePsu != null)
+                bonuses.Add(maxHealth: 6, shield: 5);
+
+            if (hasRam)
+                bonuses.Add(speed: 4);
+
+            switch (card.Data.componentPassive)
+            {
+                case ComponentPassive.Hdd:
+                    bonuses.Add(maxHealth: 5, shield: 12);
+                    int lane = GetLaneIndex(card);
+                    if (enemyRow != null && lane >= 0 && lane < enemyRow.childCount)
+                    {
+                        DraggableCard opposingDraggable =
+                            FindComponentCard(enemyRow.GetChild(lane));
+                        CardDisplay opposingCard =
+                            GetCardDisplay(opposingDraggable);
+                        if (opposingCard != null)
+                        {
+                            DeploymentBonuses enemyBonuses = desired[opposingCard];
+                            enemyBonuses.Add(shield: -5);
+                            desired[opposingCard] = enemyBonuses;
+                        }
+                    }
+                    break;
+
+                case ComponentPassive.Ssd:
+                    bonuses.Add(attack: 5, speed: 10);
+                    break;
+            }
+
+            desired[card] = bonuses;
+        }
+    }
+
+    private int GetLaneIndex(CardDisplay display)
+    {
+        DraggableCard draggable = display.GetComponentInParent<DraggableCard>();
+        CardSlot slot = draggable != null
+            ? draggable.GetComponentInParent<CardSlot>()
+            : null;
+        return slot != null ? slot.transform.GetSiblingIndex() : -1;
     }
 
     // ======================================================================
@@ -611,7 +623,7 @@ public class BattleTurnManager : MonoBehaviour
         yield return DrawCards(opponentSpawner);
         yield return LetOpponentPlay();
 
-        ProcessOpponentDeployments();
+        RefreshDeploymentPassives();
 
         ResolveCombatRound();
         UpdateMotherboardHealthUI();
@@ -691,8 +703,7 @@ public class BattleTurnManager : MonoBehaviour
                 opponentBattleSlot.GetChild(i));
         }
 
-        RefreshRamSpeedBonus(playerBattleSlot);
-        RefreshRamSpeedBonus(opponentBattleSlot);
+        RefreshDeploymentPassives();
         RefreshRerollUI();
     }
 
@@ -847,7 +858,6 @@ public class BattleTurnManager : MonoBehaviour
                 true,
                 motherboardPenaltyForLostComponent);
 
-            processedDeployments.Remove(player);
             Destroy(playerCard.gameObject);
         }
 
@@ -859,9 +869,11 @@ public class BattleTurnManager : MonoBehaviour
 
             RewardRerollForDestroyedOpponentComponent();
 
-            processedDeployments.Remove(opponent);
             Destroy(opponentCard.gameObject);
         }
+
+        if (playerDestroyed || opponentDestroyed)
+            RefreshDeploymentPassives();
 
         // Winning a duel does not cause a direct motherboard attack.
     }

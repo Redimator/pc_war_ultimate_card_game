@@ -20,7 +20,7 @@ MonoBehaviour:
   speed: 2
   pierce: 0
   componentPassive: 10
-  passiveDescription: On deployment, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.
+  passiveDescription: While deployed, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.
   supportEffect: 0
   supportAmount: 3
   description: 

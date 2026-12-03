@@ -20,7 +20,7 @@ MonoBehaviour:
   speed: 1
   pierce: 0
   componentPassive: 9
-  passiveDescription: On deployment, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.
+  passiveDescription: While deployed, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.
   supportEffect: 0
   supportAmount: 3
   description: 

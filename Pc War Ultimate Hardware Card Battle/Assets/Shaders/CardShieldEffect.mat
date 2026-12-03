@@ -30,10 +30,10 @@ Material:
     m_Ints: []
     m_Floats:
     - _ColorMask: 15
-    - _CornerRadius: 0.1
+    - _CornerRadius: 0.097
     - _FlowSpeed: 0.12
     - _RimOpacity: 1
-    - _RimThickness: 0.0185
+    - _RimThickness: 0.01
     - _Stencil: 0
     - _StencilComp: 8
     - _StencilOp: 0

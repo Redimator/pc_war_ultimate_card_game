@@ -53,6 +53,8 @@ public class CardGameUI : MonoBehaviour
     [SerializeField] private TMP_Text detailTitle;
     [SerializeField] private TMP_Text detailBody;
     [SerializeField] private Button closeDetailsButton;
+    [SerializeField] private Button cardInfoTabButton;
+    [SerializeField] private Button cardEffectsTabButton;
 
     [Header("Player Tools")]
     [SerializeField] private Button rerollButton;
@@ -70,6 +72,58 @@ public class CardGameUI : MonoBehaviour
     private bool initialized;
     private bool canUseReroll = true;
     private int maximumRerolls;
+    private string cardInfoText = string.Empty;
+    private string cardEffectsText = string.Empty;
+    private bool showingEffectsTab;
+
+#if UNITY_EDITOR
+    private static bool buildingDetailTabs;
+
+    private void OnValidate()
+    {
+        if (Application.isPlaying || detailPanel == null || buildingDetailTabs)
+            return;
+
+        UnityEditor.EditorApplication.delayCall += EnsureDetailTabsInScene;
+    }
+
+    private void EnsureDetailTabsInScene()
+    {
+        if (this == null || detailPanel == null || Application.isPlaying ||
+            buildingDetailTabs)
+        {
+            return;
+        }
+
+        buildingDetailTabs = true;
+        CreateDetailTabIfMissing("CardInfoTab", "INFO");
+        CreateDetailTabIfMissing("CardEffectsTab", "EFFECTS");
+        LayoutDetailContentForTabs();
+        SetDetailTabSelected(cardInfoTabButton, true);
+        SetDetailTabSelected(cardEffectsTabButton, false);
+        buildingDetailTabs = false;
+
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.EditorUtility.SetDirty(detailPanel);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(
+            detailPanel.scene);
+    }
+
+    private bool CreateDetailTabIfMissing(string tabName, string label)
+    {
+        Transform existing = detailPanel.transform.Find(tabName);
+        if (existing != null)
+            return false;
+
+        Button tab = CreateDetailTab(detailPanel.transform, tabName, label);
+        if (tabName == "CardInfoTab")
+            cardInfoTabButton = tab;
+        else
+            cardEffectsTabButton = tab;
+
+        return true;
+    }
+#endif
 
     // ======================================================================
     // Unity lifecycle and setup
@@ -92,6 +146,10 @@ public class CardGameUI : MonoBehaviour
             BindButton(rerollButton, turnManager.RerollHand);
             maximumRerolls = turnManager.MaximumRerolls;
         }
+
+        EnsureDetailTabs();
+        BindButton(cardInfoTabButton, ShowCardInfoTab);
+        BindButton(cardEffectsTabButton, ShowCardEffectsTab);
 
         BindButton(closeDetailsButton, HideCardDetails);
         BindButton(tutorialButton, ShowTutorial);
@@ -242,9 +300,14 @@ public class CardGameUI : MonoBehaviour
         CardData data = display.Data;
 
         detailTitle.text = BuildTitle(data, isOpponentCard);
-        detailBody.text = data.cardType == CardType.Component
-            ? BuildComponentDetails(display)
+        cardInfoText = data.cardType == CardType.Component
+            ? BuildComponentInfo(display)
             : BuildSupportDetails(data);
+        cardEffectsText = data.cardType == CardType.Component
+            ? BuildComponentEffects(display)
+            : string.Empty;
+
+        ShowCardInfoTab();
 
         detailPanel.SetActive(true);
         detailPanel.transform.SetAsLastSibling();
@@ -253,6 +316,159 @@ public class CardGameUI : MonoBehaviour
     public void HideCardDetails()
     {
         SetActive(detailPanel, false);
+        cardInfoText = string.Empty;
+        cardEffectsText = string.Empty;
+    }
+
+    public void ShowCardInfoTab()
+    {
+        showingEffectsTab = false;
+        SetText(detailBody, cardInfoText);
+        UpdateDetailTabStyles();
+    }
+
+    public void ShowCardEffectsTab()
+    {
+        showingEffectsTab = true;
+        SetText(
+            detailBody,
+            string.IsNullOrWhiteSpace(cardEffectsText)
+                ? "No passive gains or support cards used yet."
+                : cardEffectsText);
+        UpdateDetailTabStyles();
+    }
+
+    private void UpdateDetailTabStyles()
+    {
+        SetDetailTabSelected(cardInfoTabButton, !showingEffectsTab);
+        SetDetailTabSelected(cardEffectsTabButton, showingEffectsTab);
+    }
+
+    private static void SetDetailTabSelected(Button button, bool selected)
+    {
+        if (button == null)
+            return;
+
+        Color panelColor = new Color(0.11320752f, 0.11320752f, 0.11320752f, 0.97f);
+        if (button.targetGraphic is Image background)
+            background.color = panelColor;
+
+        // Keep the Image's charcoal tint intact; a white button tint prevents
+        // Unity's transition colors from darkening the background further.
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = Color.white;
+        colors.pressedColor = Color.white;
+        colors.selectedColor = Color.white;
+        button.colors = colors;
+    }
+
+    private void EnsureDetailTabs()
+    {
+        if (detailPanel == null)
+            return;
+
+        if (cardInfoTabButton == null)
+        {
+            Transform tab = detailPanel.transform.Find("CardInfoTab");
+            if (tab != null)
+                cardInfoTabButton = tab.GetComponent<Button>();
+        }
+
+        if (cardEffectsTabButton == null)
+        {
+            Transform tab = detailPanel.transform.Find("CardEffectsTab");
+            if (tab != null)
+                cardEffectsTabButton = tab.GetComponent<Button>();
+        }
+
+        if (cardInfoTabButton == null)
+            cardInfoTabButton = CreateDetailTab(
+                detailPanel.transform, "CardInfoTab", "INFO");
+        if (cardEffectsTabButton == null)
+            cardEffectsTabButton = CreateDetailTab(
+                detailPanel.transform, "CardEffectsTab", "EFFECTS");
+
+        LayoutDetailContentForTabs();
+    }
+
+    private void LayoutDetailContentForTabs()
+    {
+        SetDetailContentRect(detailTitle, 22f, -22f);
+        SetDetailContentRect(detailBody, 22f, -22f);
+    }
+
+    private static void SetDetailContentRect(
+        TMP_Text text,
+        float leftPadding,
+        float widthInset)
+    {
+        if (text == null || !(text.transform is RectTransform rect))
+            return;
+
+        rect.anchorMin = new Vector2(0f, rect.anchorMin.y);
+        rect.anchorMax = new Vector2(1f, rect.anchorMax.y);
+        rect.offsetMin = new Vector2(leftPadding, rect.offsetMin.y);
+        rect.offsetMax = new Vector2(widthInset, rect.offsetMax.y);
+    }
+
+    private static Button CreateDetailTab(
+        Transform parent,
+        string objectName,
+        string label)
+    {
+        GameObject tabObject = new GameObject(
+            objectName,
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image),
+            typeof(Button));
+        tabObject.layer = parent.gameObject.layer;
+        tabObject.transform.SetParent(parent, false);
+
+        RectTransform tabRect = tabObject.GetComponent<RectTransform>();
+        tabRect.anchorMin = new Vector2(0f, 0.5f);
+        tabRect.anchorMax = new Vector2(0f, 0.5f);
+        tabRect.pivot = new Vector2(0f, 0.5f);
+        tabRect.sizeDelta = new Vector2(58f, 102f);
+        tabRect.anchoredPosition = new Vector2(
+            8f,
+            label == "INFO" ? 58f : -54f);
+
+        Image image = tabObject.GetComponent<Image>();
+        image.color = new Color(0.11320752f, 0.11320752f, 0.11320752f, 0.97f);
+        image.raycastTarget = true;
+
+        Button button = tabObject.GetComponent<Button>();
+        button.targetGraphic = image;
+
+        GameObject labelObject = new GameObject(
+            "Label",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(TextMeshProUGUI));
+        labelObject.layer = parent.gameObject.layer;
+        labelObject.transform.SetParent(tabObject.transform, false);
+
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = new Vector2(2f, 4f);
+        labelRect.offsetMax = new Vector2(-2f, -4f);
+
+        TextMeshProUGUI tabLabel = labelObject.GetComponent<TextMeshProUGUI>();
+        tabLabel.font = TMP_Settings.defaultFontAsset;
+        tabLabel.text = label;
+        tabLabel.fontSize = 14f;
+        tabLabel.fontSizeMin = 10f;
+        tabLabel.fontSizeMax = 14f;
+        tabLabel.enableAutoSizing = true;
+        tabLabel.textWrappingMode = TextWrappingModes.Normal;
+        tabLabel.alignment = TextAlignmentOptions.Center;
+        tabLabel.color = Color.white;
+        tabLabel.raycastTarget = false;
+
+        return button;
     }
 
     private static string BuildTitle(CardData data, bool isOpponentCard)
@@ -264,14 +480,12 @@ public class CardGameUI : MonoBehaviour
         return isOpponentCard ? $"OPPONENT CARD: {cardName}" : cardName;
     }
 
-    private static string BuildComponentDetails(CardDisplay display)
+    private static string BuildComponentInfo(CardDisplay display)
     {
         CardData data = display.Data;
         string stun = display.IsStunned
             ? ColorText($"{display.StunRounds} round(s)", StunStatusColor)
             : ColorText("None", CommonStatColor);
-        string passive = GetPassiveDescription(data);
-        string passiveSection = string.IsNullOrEmpty(passive) ? string.Empty : $"PASSIVE: {passive}\n\n";
         string description = TextOrDefault(data.description, DefaultComponentDescription);
         string immunity = display.IsImmune
             ? ColorText($"{display.ImmunityRounds} round(s)", ImmunityStatusColor)
@@ -283,9 +497,6 @@ public class CardGameUI : MonoBehaviour
             ColorText("RARE", RareStatColor) + " " +
             ColorText("EPIC", EpicStatColor) + " " +
             ColorText("LEGENDARY", LegendaryStatColor);
-        string supportHistory = BuildSupportHistory(display);
-        string passiveGains = BuildPassiveGains(display);
-
         return "COMPONENT\n\n" +
                $"Attack: {FormatStatValue(display.CurrentAttack)}\n" +
                $"Defense: {FormatStatValue(display.CurrentDefense)}\n" +
@@ -296,10 +507,22 @@ public class CardGameUI : MonoBehaviour
                $"Stun: {stun}\n" +
                $"Immunity: {immunity}\n" +
                rarityKey + "\n\n" +
-               supportHistory +
-               passiveGains +
-               passiveSection +
                description;
+    }
+
+    private static string BuildComponentEffects(CardDisplay display)
+    {
+        string supportHistory = BuildSupportHistory(display);
+        string passiveGains = BuildPassiveGains(display);
+        string passive = GetPassiveDescription(display.Data);
+        string passiveSection = string.IsNullOrEmpty(passive)
+            ? string.Empty
+            : $"PASSIVE: {passive}\n\n";
+        string effects = supportHistory + passiveGains + passiveSection;
+
+        return string.IsNullOrWhiteSpace(effects)
+            ? "No passive gains or support cards used yet."
+            : effects.TrimEnd();
     }
 
     private static string BuildSupportHistory(CardDisplay display)
@@ -411,12 +634,12 @@ public class CardGameUI : MonoBehaviour
             ComponentPassive.CpuTurbo => "Gain 2 attack during combat.",
             ComponentPassive.GpuOverdrive => "Deal 2 extra damage on direct motherboard attacks.",
             ComponentPassive.CpuPierce => $"Pierce {data.pierce}: ignore that much of the target's defense.",
-            ComponentPassive.GpuTeamBoost => "On deployment, current friendly components gain 6 attack. The GPU gains 3 Pierce and 2 speed. This bonus cannot stack.",
-            ComponentPassive.PsuPower => "On deployment, friendly components gain 6 maximum health and 5 shield. This bonus cannot stack.",
+            ComponentPassive.GpuTeamBoost => "While this GPU is deployed, friendly deployed components gain 6 attack. This GPU also gains 3 Pierce and 2 speed. Only one GPU bonus applies at a time.",
+            ComponentPassive.PsuPower => "While a PSU is deployed, friendly deployed components gain 6 maximum health and 5 shield. Only one PSU bonus applies at a time.",
             ComponentPassive.RamSpeed => "While deployed, all friendly components gain 4 speed.",
             ComponentPassive.NetworkCard => "When hit by an attack, stun the attacker for 1 round and heal the lowest-health friendly component by 2.",
-            ComponentPassive.Hdd => "On deployment, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.",
-            ComponentPassive.Ssd => "On deployment, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.",
+            ComponentPassive.Hdd => "While deployed, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.",
+            ComponentPassive.Ssd => "While deployed, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.",
             _ => string.Empty
         };
     }

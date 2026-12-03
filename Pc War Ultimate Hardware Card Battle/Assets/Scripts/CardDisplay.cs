@@ -70,8 +70,14 @@ public class CardDisplay : MonoBehaviour
 
     private bool hddImmunityUsed;
     private bool immunityTriggeredThisRound;
-    private bool deploymentPassiveApplied;
-    private bool ramSpeedBonusApplied;
+    private int deploymentAuraAttack;
+    private int deploymentAuraDefense;
+    private int deploymentAuraMaxHealth;
+    private int deploymentAuraSpeed;
+    private int deploymentAuraPierce;
+    private int deploymentAuraShieldValue;
+    private int deploymentAuraShieldRemaining;
+    private bool deploymentHealthGranted;
     private int ssdAttackStacks;
     private int supportAttackBonus;
     private int supportDefenseBonus;
@@ -132,8 +138,14 @@ public class CardDisplay : MonoBehaviour
 
         hddImmunityUsed = false;
         immunityTriggeredThisRound = false;
-        deploymentPassiveApplied = false;
-        ramSpeedBonusApplied = false;
+        deploymentAuraAttack = 0;
+        deploymentAuraDefense = 0;
+        deploymentAuraMaxHealth = 0;
+        deploymentAuraSpeed = 0;
+        deploymentAuraPierce = 0;
+        deploymentAuraShieldValue = 0;
+        deploymentAuraShieldRemaining = 0;
+        deploymentHealthGranted = false;
         ssdAttackStacks = 0;
         supportAttackBonus = 0;
         supportDefenseBonus = 0;
@@ -177,6 +189,7 @@ public class CardDisplay : MonoBehaviour
 
         int absorbedByShield = Mathf.Min(CurrentShield, amount);
         CurrentShield -= absorbedByShield;
+        TrackDeploymentShieldDamage(absorbedByShield);
         CurrentHealth = Mathf.Max(
             0,
             CurrentHealth - (amount - absorbedByShield));
@@ -308,74 +321,125 @@ public class CardDisplay : MonoBehaviour
         RefreshStats();
     }
 
-    public void ApplyDeploymentPassive(
-        List<CardDisplay> friendlyCards,
-        CardDisplay sameLaneOpponent,
-        bool applyGpuTeamBonus,
-        bool applyPsuTeamBonus)
-    {
-        if (Data == null || deploymentPassiveApplied)
-            return;
-
-        deploymentPassiveApplied = true;
-
-        switch (Data.componentPassive)
-        {
-            case ComponentPassive.GpuTeamBoost:
-                if (applyGpuTeamBonus && friendlyCards != null)
-                {
-                    foreach (CardDisplay card in friendlyCards)
-                    {
-                        if (card != null && card.Data != null)
-                            card.AddStats(attack: 6);
-                    }
-
-                    AddStats(speed: 2, pierce: 3);
-                }
-                break;
-
-            case ComponentPassive.PsuPower:
-                if (applyPsuTeamBonus && friendlyCards != null)
-                {
-                    foreach (CardDisplay card in friendlyCards)
-                    {
-                        if (card != null && card.Data != null)
-                            card.AddStats(0, 0, 6, 0, 5, 0);
-                    }
-                }
-                break;
-
-            case ComponentPassive.Hdd:
-                AddStats(0, 0, 5, 0, 12, 0);
-
-                if (sameLaneOpponent != null)
-                {
-                    int shieldBefore = sameLaneOpponent.CurrentShield;
-                    sameLaneOpponent.ReduceShield(5);
-                    sameLaneOpponent.passiveShieldChange -=
-                        shieldBefore - sameLaneOpponent.CurrentShield;
-                }
-                break;
-
-            case ComponentPassive.Ssd:
-                AddStats(5, 0, 0, 10, 0, 0);
-                break;
-        }
-    }
-
-    public void SetRamSpeedBonus(bool active)
+    /// <summary>
+    /// Updates stats granted by currently deployed passive sources. Replacing
+    /// the aura removes the old contribution first, so repeated refreshes do
+    /// not stack bonuses.
+    /// </summary>
+    public void SetDeploymentAuraStats(
+        int attack,
+        int defense,
+        int maxHealth,
+        int speed,
+        int pierce,
+        int shield)
     {
         if (Data == null)
             return;
 
-        if (ramSpeedBonusApplied == active)
-            return;
+        CurrentAttack = ApplyAuraDelta(
+            ref deploymentAuraAttack, attack, CurrentAttack,
+            ref passiveAttackChange);
+        CurrentDefense = ApplyAuraDelta(
+            ref deploymentAuraDefense, defense, CurrentDefense,
+            ref passiveDefenseChange);
+        CurrentSpeed = ApplyAuraDelta(
+            ref deploymentAuraSpeed, speed, CurrentSpeed,
+            ref passiveSpeedChange);
+        CurrentPierce = ApplyAuraDelta(
+            ref deploymentAuraPierce, pierce, CurrentPierce,
+            ref passivePierceChange);
 
-        CurrentSpeed += active ? 4 : -4;
-        passiveSpeedChange += active ? 4 : -4;
-        ramSpeedBonusApplied = active;
+        int healthDelta = maxHealth - deploymentAuraMaxHealth;
+        if (healthDelta != 0)
+        {
+            CurrentMaxHealth = Mathf.Max(1, CurrentMaxHealth + healthDelta);
+            passiveMaxHealthChange += healthDelta;
+
+            // Grant the temporary health once per card. Re-entering a slot
+            // restores the max-health bonus without repeatedly healing it.
+            if (healthDelta > 0 && !deploymentHealthGranted)
+            {
+                CurrentHealth = Mathf.Min(
+                    CurrentMaxHealth, CurrentHealth + healthDelta);
+                deploymentHealthGranted = true;
+            }
+            else
+            {
+                CurrentHealth = Mathf.Min(CurrentHealth, CurrentMaxHealth);
+            }
+
+            deploymentAuraMaxHealth = maxHealth;
+        }
+
+        if (shield != deploymentAuraShieldValue)
+        {
+            int shieldDelta = shield - deploymentAuraShieldValue;
+            RemoveDeploymentShieldAura();
+            deploymentAuraShieldValue = shield;
+            ApplyDeploymentShieldAura(shield);
+            passiveShieldChange += shieldDelta;
+        }
 
         RefreshStats();
+    }
+
+    private static int ApplyAuraDelta(
+        ref int previousAura,
+        int nextAura,
+        int currentStat,
+        ref int passiveChange)
+    {
+        int delta = nextAura - previousAura;
+        if (delta == 0)
+            return currentStat;
+
+        passiveChange += delta;
+        previousAura = nextAura;
+        return currentStat + delta;
+    }
+
+    private void RemoveDeploymentShieldAura()
+    {
+        if (deploymentAuraShieldRemaining > 0)
+            CurrentShield = Mathf.Max(
+                0, CurrentShield - deploymentAuraShieldRemaining);
+        else if (deploymentAuraShieldRemaining < 0)
+            CurrentShield += -deploymentAuraShieldRemaining;
+
+        deploymentAuraShieldRemaining = 0;
+    }
+
+    private void ApplyDeploymentShieldAura(int shield)
+    {
+        if (shield > 0)
+        {
+            CurrentShield += shield;
+            deploymentAuraShieldRemaining = shield;
+        }
+        else if (shield < 0)
+        {
+            int removed = Mathf.Min(CurrentShield, -shield);
+            CurrentShield -= removed;
+            deploymentAuraShieldRemaining = -removed;
+        }
+    }
+
+    private void TrackDeploymentShieldDamage(int absorbed)
+    {
+        if (absorbed <= 0 || deploymentAuraShieldRemaining == 0)
+            return;
+
+        if (deploymentAuraShieldRemaining > 0)
+        {
+            deploymentAuraShieldRemaining = Mathf.Max(
+                0, deploymentAuraShieldRemaining - absorbed);
+        }
+        else
+        {
+            deploymentAuraShieldRemaining = Mathf.Min(
+                0, deploymentAuraShieldRemaining + absorbed);
+        }
     }
 
     public void RegisterResolvedAttack()
