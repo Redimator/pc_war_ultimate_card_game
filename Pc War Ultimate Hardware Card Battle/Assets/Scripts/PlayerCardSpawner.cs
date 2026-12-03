@@ -10,46 +10,75 @@ public class PlayerCardSpawner : MonoBehaviour
     [SerializeField] private GameObject cardPrefab;
     [SerializeField] private CardData[] availableCards;
     [SerializeField] private Transform[] cardSlots;
+    [SerializeField] private PlayerHandHover playerHandHover;
+    [SerializeField] private Transform playerDeckPoint;
+    [SerializeField] private Transform opponentDeckPoint;
 
-    [Header("Spawn Animation")]
-    [SerializeField] private float spawnDuration = 0.65f;
-    [SerializeField] private float startScale = 0.65f;
+    [Header("Spawn Settings")]
     [SerializeField] private float dealDelay = 0.8f;
-
-    [Header("Rotation")]
-    [SerializeField] private float startRotation = 90f;
-    [SerializeField] private float targetRotation = 0f;
-
+    [SerializeField] private float moveDuration = 0.35f;
     [SerializeField] private bool testOnStart = true;
 
+    [Header("Card Scale")]
+    [SerializeField] private Vector3 movingCardScale = Vector3.one;
+    [SerializeField] private Vector3 finalCardScale = Vector3.one;
+
     private readonly HashSet<Transform> reservedSlots = new();
+    private readonly List<CardData> remainingCards = new();
 
     private void Start()
     {
+        ResetCardPool();
+
         if (testOnStart)
             SpawnFiveCards();
     }
 
-    public void SpawnCard()
+    private void ResetCardPool()
     {
-        Canvas.ForceUpdateCanvases();
+        remainingCards.Clear();
 
-        Transform slot = FindEmptySlot();
-
-        if (slot == null)
-        {
-            Debug.Log("No empty player slots!");
+        if (availableCards == null)
             return;
+
+        foreach (CardData data in availableCards)
+        {
+            if (data != null && !remainingCards.Contains(data))
+                remainingCards.Add(data);
+        }
+    }
+
+    private Canvas GetCanvas()
+    {
+        Canvas canvas = GetComponentInParent<Canvas>();
+
+        if (canvas == null)
+            canvas = FindObjectOfType<Canvas>();
+
+        return canvas;
+    }
+
+    private Transform GetDeckPoint(Transform slot)
+    {
+        string slotName = slot.name.ToLower();
+
+        if (slotName.Contains("opponent") || slotName.Contains("enemy"))
+            return opponentDeckPoint;
+
+        Transform parent = slot.parent;
+
+        while (parent != null)
+        {
+            string parentName = parent.name.ToLower();
+
+            if (parentName.Contains("opponent") ||
+                parentName.Contains("enemy"))
+                return opponentDeckPoint;
+
+            parent = parent.parent;
         }
 
-        if (availableCards == null || availableCards.Length == 0)
-        {
-            Debug.LogError("No CardData assets assigned!");
-            return;
-        }
-
-        reservedSlots.Add(slot);
-        StartCoroutine(SpawnCardAnimation(slot));
+        return playerDeckPoint;
     }
 
     private Transform FindEmptySlot()
@@ -69,125 +98,42 @@ public class PlayerCardSpawner : MonoBehaviour
         return null;
     }
 
-    private IEnumerator SpawnCardAnimation(Transform slot)
+    private CardData GetRandomCard()
     {
-        Canvas canvas = GetComponentInParent<Canvas>();
+        if (remainingCards.Count == 0)
+            ResetCardPool();
 
-        if (canvas == null)
+        if (remainingCards.Count == 0)
         {
-            Debug.LogError("PDeckpoint must be inside a Canvas!");
-            reservedSlots.Remove(slot);
-            yield break;
+            Debug.LogWarning("No valid CardData assets assigned!");
+            return null;
         }
 
-        Canvas.ForceUpdateCanvases();
+        int index = Random.Range(0, remainingCards.Count);
+        CardData data = remainingCards[index];
 
-        RectTransform slotRect = slot as RectTransform;
+        remainingCards.RemoveAt(index);
 
-        GameObject card = Instantiate(cardPrefab, canvas.transform);
-        RectTransform rect = card.GetComponent<RectTransform>();
+        return data;
+    }
 
-        if (rect == null || slotRect == null)
+    public void SpawnCard()
+    {
+        Transform slot = FindEmptySlot();
+
+        if (slot == null)
         {
-            Debug.LogError("Card prefab and slots need RectTransforms!");
-            Destroy(card);
-            reservedSlots.Remove(slot);
-            yield break;
+            Debug.LogWarning("No empty hand slots!");
+            return;
         }
 
-        CardDisplay display = card.GetComponent<CardDisplay>();
-
-        if (display == null)
-        {
-            Debug.LogError("Card prefab is missing CardDisplay!");
-            Destroy(card);
-            reservedSlots.Remove(slot);
-            yield break;
-        }
-
-        CardData data = availableCards[
-            Random.Range(0, availableCards.Length)
-        ];
+        CardData data = GetRandomCard();
 
         if (data == null)
-        {
-            Debug.LogError("A CardData entry is empty!");
-            Destroy(card);
-            reservedSlots.Remove(slot);
-            yield break;
-        }
+            return;
 
-        display.SetCardData(data);
-
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-
-        rect.position = transform.position;
-        rect.localScale = Vector3.one * startScale;
-
-        Vector3 startPosition = transform.position;
-        Vector3 targetPosition = slotRect.position;
-
-        Vector2 startSize = rect.rect.size;
-        Vector2 targetSize = slotRect.rect.size;
-
-        rect.localRotation = Quaternion.Euler(0f, 0f, startRotation);
-        rect.SetAsLastSibling();
-
-        float elapsed = 0f;
-
-        while (elapsed < spawnDuration)
-        {
-            elapsed += Time.deltaTime;
-
-            float t = Mathf.Clamp01(elapsed / spawnDuration);
-            float eased = t * t * (3f - 2f * t);
-
-            rect.position = Vector3.Lerp(
-                startPosition,
-                targetPosition,
-                eased
-            );
-
-            rect.sizeDelta = Vector2.Lerp(
-                startSize,
-                targetSize,
-                eased
-            );
-
-            float rotation = Mathf.LerpAngle(
-                startRotation,
-                targetRotation,
-                eased
-            );
-
-            rect.localRotation = Quaternion.Euler(0f, 0f, rotation);
-
-            rect.localScale = Vector3.one * Mathf.Lerp(
-                startScale,
-                1f,
-                eased
-            );
-
-            yield return null;
-        }
-
-        Canvas.ForceUpdateCanvases();
-
-        card.transform.SetParent(slot, false);
-
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = Vector2.zero;
-        rect.localRotation = Quaternion.identity;
-        rect.localScale = Vector3.one;
-        rect.sizeDelta = slotRect.rect.size;
-
-        LayoutRebuilder.ForceRebuildLayoutImmediate(slotRect);
-
-        reservedSlots.Remove(slot);
+        reservedSlots.Add(slot);
+        SpawnCardInstantly(slot, data);
     }
 
     public void SpawnFiveCards()
@@ -197,11 +143,118 @@ public class PlayerCardSpawner : MonoBehaviour
 
     private IEnumerator DealCardsOneByOne()
     {
+        if (playerHandHover != null)
+            playerHandHover.BeginDealing();
+
         for (int i = 0; i < 5; i++)
         {
+            if (FindEmptySlot() == null)
+                break;
+
             SpawnCard();
 
-            yield return new WaitForSeconds(dealDelay);
+            if (i < 4 && FindEmptySlot() != null)
+                yield return new WaitForSeconds(dealDelay);
         }
+
+        if (playerHandHover != null)
+            playerHandHover.EndDealing();
+    }
+
+    
+    private void SpawnCardInstantly(Transform slot, CardData data)
+    {
+        Canvas canvas = GetCanvas();
+        Transform deckPoint = GetDeckPoint(slot);
+        RectTransform slotRect = slot as RectTransform;
+
+        if (canvas == null || deckPoint == null || slotRect == null)
+        {
+            Debug.LogError(
+                "Canvas, DeckPoint, or slot RectTransform is missing!"
+            );
+
+            remainingCards.Add(data);
+            reservedSlots.Remove(slot);
+            return;
+        }
+
+        GameObject card = Instantiate(cardPrefab, canvas.transform, false);
+
+        RectTransform rect = card.GetComponent<RectTransform>();
+        CardDisplay display = card.GetComponent<CardDisplay>();
+        CardFlip cardFlip = card.GetComponent<CardFlip>();
+
+        if (rect == null || display == null)
+        {
+            Debug.LogError(
+                "Card prefab needs RectTransform and CardDisplay!"
+            );
+
+            Destroy(card);
+            remainingCards.Add(data);
+            reservedSlots.Remove(slot);
+            return;
+        }
+
+        display.SetCardData(data);
+
+        if (cardFlip != null)
+        {
+            bool isOpponent = deckPoint == opponentDeckPoint;
+            cardFlip.SetFaceDown(isOpponent);
+        }
+
+        rect.position = deckPoint.position;
+        rect.localScale = movingCardScale;
+
+        StartCoroutine(
+            MoveCardToSlot(card, slot, rect)
+        );
+    }
+
+
+    private IEnumerator MoveCardToSlot(
+        GameObject card,
+        Transform slot,
+        RectTransform rect)
+    {
+        Vector3 startPosition = rect.position;
+        Vector3 targetPosition = slot.position;
+        float elapsed = 0f;
+
+        while (elapsed < moveDuration)
+        {
+            if (card == null || slot == null)
+                yield break;
+
+            elapsed += Time.deltaTime;
+
+            float progress = moveDuration <= 0f
+                ? 1f
+                : Mathf.Clamp01(elapsed / moveDuration);
+
+            rect.position = Vector3.Lerp(
+                startPosition,
+                targetPosition,
+                progress
+            );
+
+            yield return null;
+        }
+
+        if (card == null || slot == null)
+            yield break;
+
+        rect.SetParent(slot, false);
+        rect.anchoredPosition = Vector2.zero;
+        rect.localRotation = Quaternion.identity;
+        rect.localScale = finalCardScale;
+
+        LayoutRebuilder.ForceRebuildLayoutImmediate(
+            slot as RectTransform
+        );
+
+        reservedSlots.Remove(slot);
     }
 }

@@ -3,7 +3,8 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-public class PlayerHandHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+public class PlayerHandHover : MonoBehaviour,
+    IPointerEnterHandler, IPointerExitHandler
 {
     [SerializeField] private float hoverHeight = 100f;
     [SerializeField] private float moveSpeed = 8f;
@@ -12,20 +13,41 @@ public class PlayerHandHover : MonoBehaviour, IPointerEnterHandler, IPointerExit
     private Vector2 originalPosition;
     private Coroutine moveCoroutine;
 
+    private bool isDealing;
+    private bool pointerInside;
+
     private void Awake()
     {
         rect = GetComponent<RectTransform>();
         originalPosition = rect.anchoredPosition;
     }
 
+    public void BeginDealing()
+    {
+        isDealing = true;
+        MoveHand(originalPosition + Vector2.up * hoverHeight);
+    }
+
+    public void EndDealing()
+    {
+        isDealing = false;
+
+        if (!pointerInside)
+            MoveHand(originalPosition);
+    }
+
     public void OnPointerEnter(PointerEventData eventData)
     {
+        pointerInside = true;
         MoveHand(originalPosition + Vector2.up * hoverHeight);
     }
 
     public void OnPointerExit(PointerEventData eventData)
     {
-        MoveHand(originalPosition);
+        pointerInside = false;
+
+        if (!isDealing)
+            MoveHand(originalPosition);
     }
 
     private void MoveHand(Vector2 targetPosition)
