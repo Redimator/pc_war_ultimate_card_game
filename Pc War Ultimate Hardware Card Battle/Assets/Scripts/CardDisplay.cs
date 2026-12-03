@@ -73,6 +73,33 @@ public class CardDisplay : MonoBehaviour
     private bool deploymentPassiveApplied;
     private bool ramSpeedBonusApplied;
     private int ssdAttackStacks;
+    private int supportAttackBonus;
+    private int supportDefenseBonus;
+    private int supportSpeedBonus;
+    private int supportShieldAdded;
+    private int supportHealthRestored;
+    private readonly List<string> supportCardsUsed = new List<string>();
+    private int passiveAttackChange;
+    private int passiveDefenseChange;
+    private int passiveMaxHealthChange;
+    private int passiveSpeedChange;
+    private int passiveShieldChange;
+    private int passivePierceChange;
+    private int passiveHealthRestored;
+
+    public int SupportAttackBonus => supportAttackBonus;
+    public int SupportDefenseBonus => supportDefenseBonus;
+    public int SupportSpeedBonus => supportSpeedBonus;
+    public int SupportShieldAdded => supportShieldAdded;
+    public int SupportHealthRestored => supportHealthRestored;
+    public IReadOnlyList<string> SupportCardsUsed => supportCardsUsed;
+    public int PassiveAttackChange => passiveAttackChange;
+    public int PassiveDefenseChange => passiveDefenseChange;
+    public int PassiveMaxHealthChange => passiveMaxHealthChange;
+    public int PassiveSpeedChange => passiveSpeedChange;
+    public int PassiveShieldChange => passiveShieldChange;
+    public int PassivePierceChange => passivePierceChange;
+    public int PassiveHealthRestored => passiveHealthRestored;
 
     private void Awake()
     {
@@ -108,6 +135,22 @@ public class CardDisplay : MonoBehaviour
         deploymentPassiveApplied = false;
         ramSpeedBonusApplied = false;
         ssdAttackStacks = 0;
+        supportAttackBonus = 0;
+        supportDefenseBonus = 0;
+        supportSpeedBonus = 0;
+        supportShieldAdded = 0;
+        supportHealthRestored = 0;
+        supportCardsUsed.Clear();
+        passiveAttackChange = 0;
+        passiveDefenseChange = 0;
+        passiveMaxHealthChange = 0;
+        passiveSpeedChange = 0;
+        passiveShieldChange = 0;
+        passivePierceChange = 0;
+        passiveHealthRestored = 0;
+
+        if (data.componentPassive == ComponentPassive.CpuPierce)
+            passivePierceChange = data.pierce;
 
         if (nameText != null)
             nameText.text = data.cardName;
@@ -158,32 +201,51 @@ public class CardDisplay : MonoBehaviour
         RefreshStats();
     }
 
-    public void ApplySupport(SupportEffect effect, int amount)
+    public void ApplySupport(
+        SupportEffect effect,
+        int amount,
+        string supportCardName = null)
     {
         amount = Mathf.Max(0, amount);
         PlayVisualFeedback(GetSupportColor(effect));
 
+        if (!string.IsNullOrWhiteSpace(supportCardName))
+            supportCardsUsed.Add(supportCardName);
+
         switch (effect)
         {
             case SupportEffect.Heal:
+            {
+                int healthBeforeHeal = CurrentHealth;
                 Heal(amount);
+                supportHealthRestored += CurrentHealth - healthBeforeHeal;
                 break;
+            }
 
             case SupportEffect.AttackBuff:
                 CurrentAttack += amount;
+                supportAttackBonus += amount;
                 break;
 
             case SupportEffect.DefenseBuff:
                 CurrentDefense += amount;
+                supportDefenseBonus += amount;
                 break;
 
             case SupportEffect.HealAndBuff:
+            {
+                int healthBeforeBuff = CurrentHealth;
                 Heal(amount);
-                CurrentAttack += Mathf.Max(1, amount / 2);
+                supportHealthRestored += CurrentHealth - healthBeforeBuff;
+                int attackBonus = Mathf.Max(1, amount / 2);
+                CurrentAttack += attackBonus;
+                supportAttackBonus += attackBonus;
                 break;
+            }
 
             case SupportEffect.SpeedBuff:
                 CurrentSpeed += amount;
+                supportSpeedBonus += amount;
                 break;
 
             case SupportEffect.Stun:
@@ -192,6 +254,7 @@ public class CardDisplay : MonoBehaviour
 
             case SupportEffect.Shield:
                 CurrentShield += amount;
+                supportShieldAdded += amount;
                 break;
         }
 
@@ -234,6 +297,13 @@ public class CardDisplay : MonoBehaviour
         CurrentSpeed += speed;
         CurrentShield += shield;
         CurrentPierce += pierce;
+
+        passiveAttackChange += attack;
+        passiveDefenseChange += defense;
+        passiveMaxHealthChange += health;
+        passiveSpeedChange += speed;
+        passiveShieldChange += shield;
+        passivePierceChange += pierce;
 
         RefreshStats();
     }
@@ -279,7 +349,12 @@ public class CardDisplay : MonoBehaviour
                 AddStats(0, 0, 5, 0, 12, 0);
 
                 if (sameLaneOpponent != null)
+                {
+                    int shieldBefore = sameLaneOpponent.CurrentShield;
                     sameLaneOpponent.ReduceShield(5);
+                    sameLaneOpponent.passiveShieldChange -=
+                        shieldBefore - sameLaneOpponent.CurrentShield;
+                }
                 break;
 
             case ComponentPassive.Ssd:
@@ -297,6 +372,7 @@ public class CardDisplay : MonoBehaviour
             return;
 
         CurrentSpeed += active ? 4 : -4;
+        passiveSpeedChange += active ? 4 : -4;
         ramSpeedBonusApplied = active;
 
         RefreshStats();
@@ -311,6 +387,7 @@ public class CardDisplay : MonoBehaviour
 
         ssdAttackStacks++;
         CurrentAttack += 2;
+        passiveAttackChange += 2;
 
         RefreshStats();
     }
@@ -346,7 +423,7 @@ public class CardDisplay : MonoBehaviour
         RefreshStats();
     }
 
-    private static void HealLowestHealthAlly(
+    private void HealLowestHealthAlly(
         List<CardDisplay> friendlyCards,
         int amount)
     {
@@ -370,7 +447,12 @@ public class CardDisplay : MonoBehaviour
             }
         }
 
-        lowest?.Heal(amount);
+        if (lowest == null)
+            return;
+
+        int healthBeforeHeal = lowest.CurrentHealth;
+        lowest.Heal(amount);
+        lowest.passiveHealthRestored += lowest.CurrentHealth - healthBeforeHeal;
     }
 
     private void RefreshStats()

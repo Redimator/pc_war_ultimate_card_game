@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -282,6 +283,8 @@ public class CardGameUI : MonoBehaviour
             ColorText("RARE", RareStatColor) + " " +
             ColorText("EPIC", EpicStatColor) + " " +
             ColorText("LEGENDARY", LegendaryStatColor);
+        string supportHistory = BuildSupportHistory(display);
+        string passiveGains = BuildPassiveGains(display);
 
         return "COMPONENT\n\n" +
                $"Attack: {FormatStatValue(display.CurrentAttack)}\n" +
@@ -293,13 +296,86 @@ public class CardGameUI : MonoBehaviour
                $"Stun: {stun}\n" +
                $"Immunity: {immunity}\n" +
                rarityKey + "\n\n" +
+               supportHistory +
+               passiveGains +
                passiveSection +
                description;
     }
 
+    private static string BuildSupportHistory(CardDisplay display)
+    {
+        if (display == null)
+            return string.Empty;
+
+        List<string> gains = new List<string>();
+
+        if (display.SupportAttackBonus > 0)
+            gains.Add($"Attack +{FormatStatValue(display.SupportAttackBonus)}");
+        if (display.SupportDefenseBonus > 0)
+            gains.Add($"Defense +{FormatStatValue(display.SupportDefenseBonus)}");
+        if (display.SupportSpeedBonus > 0)
+            gains.Add($"Speed +{FormatStatValue(display.SupportSpeedBonus)}");
+        if (display.SupportShieldAdded > 0)
+            gains.Add($"Shield +{FormatStatValue(display.SupportShieldAdded)}");
+        if (display.SupportHealthRestored > 0)
+            gains.Add($"Health restored +{FormatStatValue(display.SupportHealthRestored)}");
+
+        if (display.SupportCardsUsed.Count == 0 && gains.Count == 0)
+            return string.Empty;
+
+        string cardsUsed = display.SupportCardsUsed.Count > 0
+            ? string.Join(", ", display.SupportCardsUsed)
+            : "Support card";
+        string gainsText = gains.Count > 0
+            ? string.Join("  •  ", gains)
+            : "No stat gain";
+
+        return "SUPPORT USED: " + ColorText(cardsUsed, "#A3E2FF") + "\n" +
+               "SUPPORT GAINS: " + gainsText + "\n\n";
+    }
+
+    private static string BuildPassiveGains(CardDisplay display)
+    {
+        List<string> gains = new List<string>();
+        AddPassiveChange(gains, "Attack", display.PassiveAttackChange);
+        AddPassiveChange(gains, "Defense", display.PassiveDefenseChange);
+        AddPassiveChange(gains, "Max health", display.PassiveMaxHealthChange);
+        AddPassiveChange(gains, "Speed", display.PassiveSpeedChange);
+        AddPassiveChange(gains, "Shield", display.PassiveShieldChange);
+        AddPassiveChange(gains, "Pierce", display.PassivePierceChange);
+        AddPassiveChange(gains, "Health restored", display.PassiveHealthRestored);
+
+        if (gains.Count == 0)
+            return string.Empty;
+
+        return "PASSIVE GAINS: " + string.Join("  •  ", gains) + "\n\n";
+    }
+
+    private static void AddPassiveChange(
+        List<string> gains,
+        string statName,
+        int amount)
+    {
+        if (amount == 0)
+            return;
+
+        string sign = amount > 0 ? "+" : "−";
+        int absoluteAmount = Mathf.Abs(amount);
+        string value = ColorText(
+            sign + absoluteAmount,
+            GetStatRarityColor(absoluteAmount));
+
+        gains.Add($"{statName} {value}");
+    }
+
     private static string FormatStatValue(int value)
     {
-        string color = value switch
+        return ColorText(value.ToString(), GetStatRarityColor(value));
+    }
+
+    private static string GetStatRarityColor(int value)
+    {
+        return value switch
         {
             <= 2 => CommonStatColor,
             <= 4 => UncommonStatColor,
@@ -307,8 +383,6 @@ public class CardGameUI : MonoBehaviour
             <= 9 => EpicStatColor,
             _ => LegendaryStatColor
         };
-
-        return ColorText(value.ToString(), color);
     }
 
     private static string ColorText(string text, string color)

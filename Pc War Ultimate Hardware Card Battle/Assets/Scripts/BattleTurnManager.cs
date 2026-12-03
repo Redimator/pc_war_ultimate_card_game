@@ -489,7 +489,8 @@ public class BattleTurnManager : MonoBehaviour
 
         target.ApplySupport(
             supportData.supportEffect,
-            supportData.supportAmount);
+            supportData.supportAmount,
+            supportData.cardName);
 
         if (playerPlayedCard)
             playerSupportPlays++;
