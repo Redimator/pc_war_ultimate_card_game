@@ -18,6 +18,13 @@ public class CardGameUI : MonoBehaviour
     private const string DefaultComponentDescription =
         "Fights the opposing component in its lane. If it wins, it can damage the opponent's motherboard.";
     private const string SupportUsageHint = "Drag this card onto a friendly component to use it.";
+    private const string CommonStatColor = "#D6DCE8";
+    private const string UncommonStatColor = "#4DD69A";
+    private const string RareStatColor = "#59B8FF";
+    private const string EpicStatColor = "#BF8CFF";
+    private const string LegendaryStatColor = "#FFD166";
+    private const string StunStatusColor = "#FF7777";
+    private const string ImmunityStatusColor = "#7CEBFF";
 
     // ======================================================================
     // Inspector references
@@ -91,6 +98,8 @@ public class CardGameUI : MonoBehaviour
 
         ConfigureTextToFit(detailTitle, 12f);
         ConfigureTextToFit(detailBody, 11f);
+        if (detailBody != null)
+            detailBody.richText = true;
 
         TMP_Text endTurnLabel = endTurnButton != null
             ? endTurnButton.GetComponentInChildren<TMP_Text>(true)
@@ -257,25 +266,54 @@ public class CardGameUI : MonoBehaviour
     private static string BuildComponentDetails(CardDisplay display)
     {
         CardData data = display.Data;
-        string stun = display.IsStunned ? $"{display.StunRounds} round(s)" : "None";
+        string stun = display.IsStunned
+            ? ColorText($"{display.StunRounds} round(s)", StunStatusColor)
+            : ColorText("None", CommonStatColor);
         string passive = GetPassiveDescription(data);
         string passiveSection = string.IsNullOrEmpty(passive) ? string.Empty : $"PASSIVE: {passive}\n\n";
         string description = TextOrDefault(data.description, DefaultComponentDescription);
         string immunity = display.IsImmune
-            ? $"{display.ImmunityRounds} round(s)"
-            : "None";
+            ? ColorText($"{display.ImmunityRounds} round(s)", ImmunityStatusColor)
+            : ColorText("None", CommonStatColor);
+        string rarityKey =
+            "RARITY: " +
+            ColorText("COMMON", CommonStatColor) + " " +
+            ColorText("UNCOMMON", UncommonStatColor) + " " +
+            ColorText("RARE", RareStatColor) + " " +
+            ColorText("EPIC", EpicStatColor) + " " +
+            ColorText("LEGENDARY", LegendaryStatColor);
 
         return "COMPONENT\n\n" +
-               $"Attack: {display.CurrentAttack}\n" +
-               $"Defense: {display.CurrentDefense}\n" +
-               $"Health: {display.CurrentHealth} / {display.CurrentMaxHealth}\n" +
-               $"Speed: {display.CurrentSpeed}\n" +
-               $"Pierce: {display.CurrentPierce}\n" +
-               $"Shield: {display.CurrentShield}\n" +
+               $"Attack: {FormatStatValue(display.CurrentAttack)}\n" +
+               $"Defense: {FormatStatValue(display.CurrentDefense)}\n" +
+               $"Health: {FormatStatValue(display.CurrentHealth)} / {FormatStatValue(display.CurrentMaxHealth)}\n" +
+               $"Speed: {FormatStatValue(display.CurrentSpeed)}\n" +
+               $"Pierce: {FormatStatValue(display.CurrentPierce)}\n" +
+               $"Shield: {FormatStatValue(display.CurrentShield)}\n" +
                $"Stun: {stun}\n" +
-               $"Immunity: {immunity}\n\n" +
+               $"Immunity: {immunity}\n" +
+               rarityKey + "\n\n" +
                passiveSection +
                description;
+    }
+
+    private static string FormatStatValue(int value)
+    {
+        string color = value switch
+        {
+            <= 2 => CommonStatColor,
+            <= 4 => UncommonStatColor,
+            <= 6 => RareStatColor,
+            <= 9 => EpicStatColor,
+            _ => LegendaryStatColor
+        };
+
+        return ColorText(value.ToString(), color);
+    }
+
+    private static string ColorText(string text, string color)
+    {
+        return $"<color={color}>{text}</color>";
     }
 
     private static string BuildSupportDetails(CardData data)
