@@ -2295,6 +2295,8 @@ MonoBehaviour:
   turnChangeDelay: 0.55
   animateLaneByLaneCombat: 1
   attackDisplayDelay: 0.6
+  attackLungeDuration: 0.2
+  hitReactionDuration: 0.18
   laneTransitionDelay: 0.45
 --- !u!114 &610847195
 MonoBehaviour:

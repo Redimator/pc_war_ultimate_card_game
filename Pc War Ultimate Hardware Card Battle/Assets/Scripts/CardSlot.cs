@@ -43,6 +43,22 @@ public class CardSlot : MonoBehaviour, IDropHandler
         {
             DraggableCard targetComponent = FindComponentCard();
 
+            if (targetComponent != null && droppedData != null &&
+                droppedData.cardType == CardType.Component)
+            {
+                CardSlot sourceSlot = oldSlot.GetComponent<CardSlot>();
+                bool cameFromHand = sourceSlot != null && sourceSlot.isPlayerSlot &&
+                    !manager.IsPlayerBattleSlot(sourceSlot.transform);
+
+                if (cameFromHand && GetCardData(targetComponent) == droppedData)
+                {
+                    // Matching cards merge in place instead of swapping lanes.
+                    card.parentAfterDrag = oldSlot;
+                    manager.TryUpgradeDeployedComponent(card, targetComponent);
+                    return;
+                }
+            }
+
             if (droppedData != null && droppedData.cardType == CardType.Support)
             {
                 if (targetComponent == null || droppedData.supportEffect == SupportEffect.Stun)

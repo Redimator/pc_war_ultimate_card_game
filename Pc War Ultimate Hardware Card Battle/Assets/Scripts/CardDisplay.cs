@@ -9,6 +9,17 @@ public class CardDisplay : MonoBehaviour
 {
     private const float FeedbackDuration = 0.24f;
     private const float FeedbackStrength = 0.78f;
+
+    [Header("Star Upgrade Display")]
+    [SerializeField] private RectTransform starHolder;
+    [SerializeField] private Image starFillImage;
+    [Tooltip("Extra gap between star holders as a fraction of their parent height.")]
+    [SerializeField, Range(0f, 0.05f)] private float starSpacing = 0.01f;
+    [SerializeField, Min(0.05f)] private float starPopDuration = 0.22f;
+    [SerializeField, Min(1f)] private float starPopScale = 1.3f;
+
+    public const int MaximumStarLevel = 5;
+
     [Header("Shield Visual")]
     [SerializeField] private Material shieldEffectMaterial;
     [SerializeField] private Color shieldEffectColor =
@@ -72,6 +83,7 @@ public class CardDisplay : MonoBehaviour
     public TMP_Text healthText;
 
     public CardData Data { get; private set; }
+    public int StarLevel { get; private set; } = 1;
     public int CurrentAttack { get; private set; }
     public int CurrentDefense { get; private set; }
     public int CurrentHealth { get; private set; }
@@ -121,6 +133,8 @@ public class CardDisplay : MonoBehaviour
     private int passiveShieldChange;
     private int passivePierceChange;
     private int passiveHealthRestored;
+    private readonly List<RectTransform> extraStarHolders =
+        new List<RectTransform>();
 
     public int SupportAttackBonus => supportAttackBonus;
     public int SupportDefenseBonus => supportDefenseBonus;
@@ -138,9 +152,11 @@ public class CardDisplay : MonoBehaviour
 
     private void Awake()
     {
+        FindStarDisplay();
         CacheCardGraphics();
         CreateShieldEffect();
         CreateStatusEffects();
+        KeepStarHoldersInFront();
     }
 
     private void OnDestroy()
@@ -155,6 +171,8 @@ public class CardDisplay : MonoBehaviour
             return;
 
         Data = data;
+        StarLevel = 1;
+        ResetStarDisplay();
         CurrentAttack = data.attack;
         CurrentDefense = data.defense;
         CurrentMaxHealth = data.health;
@@ -195,6 +213,187 @@ public class CardDisplay : MonoBehaviour
             nameText.text = data.cardName;
 
         RefreshStats();
+    }
+
+    /// <summary>Raises this component by one star and applies its card-data gains.</summary>
+    public bool TryUpgradeStarLevel()
+    {
+        if (Data == null || Data.cardType != CardType.Component ||
+            StarLevel >= MaximumStarLevel)
+        {
+            return false;
+        }
+
+        CurrentAttack += Mathf.Max(0, Data.starAttackGain);
+        CurrentDefense += Mathf.Max(0, Data.starDefenseGain);
+
+        int healthGain = Mathf.Max(0, Data.starHealthGain);
+        CurrentMaxHealth += healthGain;
+        CurrentHealth = Mathf.Min(CurrentMaxHealth, CurrentHealth + healthGain);
+
+        CurrentSpeed += Mathf.Max(0, Data.starSpeedGain);
+        CurrentPierce += Mathf.Max(0, Data.starPierceGain);
+        StarLevel++;
+
+        AddStarHolder(StarLevel);
+        PlayVisualFeedback(new Color(1f, 0.78f, 0.24f));
+        ShowFloatingFeedback($"STAR LEVEL {StarLevel}", new Color(1f, 0.82f, 0.32f));
+        RefreshStats();
+        return true;
+    }
+
+    private void FindStarDisplay()
+    {
+        if (starHolder == null)
+        {
+            Transform holder = transform.Find("StarHolder");
+            if (holder == null)
+            {
+                foreach (RectTransform child in GetComponentsInChildren<RectTransform>(true))
+                {
+                    if (child.name == "StarHolder")
+                    {
+                        holder = child;
+                        break;
+                    }
+                }
+            }
+
+            starHolder = holder as RectTransform;
+        }
+
+        if (starFillImage == null && starHolder != null)
+        {
+            Transform fill = starHolder.Find("StarFill");
+            if (fill == null)
+                fill = starHolder.Find("Star");
+            if (fill == null)
+                fill = starHolder.GetComponentInChildren<Image>(true)?.transform;
+
+            if (fill != null)
+                starFillImage = fill.GetComponent<Image>();
+        }
+    }
+
+    private void ResetStarDisplay()
+    {
+        foreach (RectTransform extraHolder in extraStarHolders)
+        {
+            if (extraHolder != null)
+                Destroy(extraHolder.gameObject);
+        }
+
+        extraStarHolders.Clear();
+
+        if (starHolder == null)
+            return;
+
+        bool isComponent = Data != null && Data.cardType == CardType.Component;
+        starHolder.gameObject.SetActive(isComponent);
+
+        if (starFillImage != null)
+        {
+            starFillImage.enabled = true;
+            starFillImage.raycastTarget = false;
+            starFillImage.gameObject.SetActive(isComponent);
+        }
+    }
+
+    private void AddStarHolder(int level)
+    {
+        if (starHolder == null)
+            return;
+
+        RectTransform newHolder = Instantiate(
+            starHolder,
+            starHolder.parent,
+            false);
+        newHolder.name = $"StarHolder_{level}";
+        float verticalOffset = GetStarStepInParentSpace() * (level - 1);
+        newHolder.anchorMin = starHolder.anchorMin + Vector2.down * verticalOffset;
+        newHolder.anchorMax = starHolder.anchorMax + Vector2.down * verticalOffset;
+        newHolder.anchoredPosition = starHolder.anchoredPosition;
+        newHolder.sizeDelta = starHolder.sizeDelta;
+        newHolder.localScale = Vector3.zero;
+        newHolder.gameObject.SetActive(true);
+
+        Image fill = FindStarFill(newHolder);
+        if (fill != null)
+        {
+            fill.enabled = true;
+            fill.raycastTarget = false;
+            fill.gameObject.SetActive(true);
+        }
+
+        extraStarHolders.Add(newHolder);
+        KeepStarHoldersInFront();
+        StartCoroutine(AnimateStarPop(newHolder));
+    }
+
+    private float GetStarStepInParentSpace()
+    {
+        RectTransform parentRect = starHolder.parent as RectTransform;
+        float parentHeight = parentRect != null
+            ? parentRect.rect.height
+            : 0f;
+        float holderHeight = parentHeight > Mathf.Epsilon
+            ? starHolder.rect.height / parentHeight
+            : Mathf.Abs(starHolder.anchorMax.y - starHolder.anchorMin.y);
+
+        return holderHeight + starSpacing;
+    }
+
+    private void KeepStarHoldersInFront()
+    {
+        if (starHolder == null)
+            return;
+
+        starHolder.SetAsLastSibling();
+        foreach (RectTransform extraHolder in extraStarHolders)
+        {
+            if (extraHolder != null)
+                extraHolder.SetAsLastSibling();
+        }
+    }
+
+    private Image FindStarFill(RectTransform holder)
+    {
+        if (holder == starHolder)
+            return starFillImage;
+
+        Transform fill = holder.Find("StarFill");
+        if (fill == null)
+            fill = holder.Find("Star");
+        if (fill == null)
+            fill = holder.GetComponentInChildren<Image>(true)?.transform;
+
+        return fill != null ? fill.GetComponent<Image>() : null;
+    }
+
+    private IEnumerator AnimateStarPop(RectTransform star)
+    {
+        if (star == null)
+            yield break;
+
+        Vector3 targetScale = starHolder != null
+            ? starHolder.localScale
+            : Vector3.one;
+        float duration = Mathf.Max(0.05f, starPopDuration);
+        float elapsed = 0f;
+
+        while (elapsed < duration && star != null)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float scale = progress < 0.7f
+                ? Mathf.Lerp(0f, starPopScale, progress / 0.7f)
+                : Mathf.Lerp(starPopScale, 1f, (progress - 0.7f) / 0.3f);
+            star.localScale = targetScale * scale;
+            yield return null;
+        }
+
+        if (star != null)
+            star.localScale = targetScale;
     }
 
     public void TakeDamage(int amount)
@@ -737,6 +936,10 @@ public class CardDisplay : MonoBehaviour
 
         if (shieldEffectImage != null)
             shieldEffectImage.enabled = CurrentShield > 0 && !IsImmune;
+
+        // Shield and status overlays share CardFront with the star row. Keep
+        // every star holder above those full-card overlays after each refresh.
+        KeepStarHoldersInFront();
 
         bool stunned = IsStunned;
         bool immune = IsImmune;

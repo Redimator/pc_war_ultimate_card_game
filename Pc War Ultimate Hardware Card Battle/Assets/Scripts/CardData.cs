@@ -9,6 +9,15 @@ public enum CardType
     Support
 }
 
+public enum CardBrand
+{
+    Other,
+    Intel,
+    AMD,
+    Nvidia,
+    Gigabyte
+}
+
 public enum SupportEffect
 {
     None,
@@ -71,12 +80,24 @@ public class CardData : ScriptableObject
     public string cardName;
     public CardType cardType;
 
+    [Header("Brand")]
+    [Tooltip("Hardware brand shown in the component's card details.")]
+    public CardBrand brand = CardBrand.Other;
+
     public int attack;
     public int defense;
     public int health;
 
     [Min(0)] public int speed = 1;
     [Min(0)] public int pierce;
+
+    [Header("Star Upgrade Gains")]
+    [Tooltip("Stat gains each time two matching cards of the same star level merge. Maximum level is 5.")]
+    [Min(0)] public int starAttackGain = 1;
+    [Min(0)] public int starDefenseGain = 1;
+    [Min(0)] public int starHealthGain = 2;
+    [Min(0)] public int starSpeedGain;
+    [Min(0)] public int starPierceGain;
 
     [Header("Component Passive")]
     [Tooltip("Custom passive title shown in the card info panel.")]

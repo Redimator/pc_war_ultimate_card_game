@@ -497,7 +497,7 @@ public class CardGameUI : MonoBehaviour
             ColorText("RARE", RareStatColor) + " " +
             ColorText("EPIC", EpicStatColor) + " " +
             ColorText("LEGENDARY", LegendaryStatColor);
-        return "COMPONENT\n\n" +
+        return $"COMPONENT • {data.brand} • STAR {display.StarLevel}/{CardDisplay.MaximumStarLevel}\n\n" +
                $"Attack: {FormatStatValue(display.CurrentAttack)}\n" +
                $"Defense: {FormatStatValue(display.CurrentDefense)}\n" +
                $"Health: {FormatStatValue(display.CurrentHealth)} / {FormatStatValue(display.CurrentMaxHealth)}\n" +

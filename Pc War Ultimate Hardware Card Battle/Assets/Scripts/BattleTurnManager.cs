@@ -324,6 +324,56 @@ public class BattleTurnManager : MonoBehaviour
         gameUI?.ShowCardDetails(display, isOpponentCard);
     }
 
+    /// <summary>Consumes a matching hand component to upgrade its deployed copy.</summary>
+    public bool TryUpgradeDeployedComponent(
+        DraggableCard cardFromHand,
+        DraggableCard deployedCard)
+    {
+        CardDisplay source = GetCardDisplay(cardFromHand);
+        CardDisplay target = GetCardDisplay(deployedCard);
+
+        if (!CanPlayerAct || !HasComponentPlaysLeft || source == null ||
+            target == null || source.Data == null || source.Data != target.Data ||
+            source.Data.cardType != CardType.Component)
+        {
+            return false;
+        }
+
+        if (source.StarLevel != target.StarLevel)
+        {
+            gameUI?.ShowNotice(
+                "MERGE CARDS WITH THE SAME STAR LEVEL",
+                PlayerSupportColor,
+                ShortNoticeDuration);
+            return false;
+        }
+
+        if (target.StarLevel >= CardDisplay.MaximumStarLevel)
+        {
+            gameUI?.ShowNotice(
+                "THIS COMPONENT IS ALREADY AT MAX STAR LEVEL",
+                PlayerSupportColor,
+                ShortNoticeDuration);
+            return false;
+        }
+
+        if (!target.TryUpgradeStarLevel())
+            return false;
+
+        playerComponentPlays++;
+        Destroy(cardFromHand.gameObject);
+        RefreshDeploymentPassives();
+        string upgradedCardName = string.IsNullOrWhiteSpace(target.Data.cardName)
+            ? "COMPONENT"
+            : target.Data.cardName.ToUpperInvariant();
+        gameUI?.ShowNotice(
+            $"{upgradedCardName} REACHED STAR LEVEL {target.StarLevel}",
+            new Color(1f, 0.82f, 0.32f),
+            ShortNoticeDuration);
+
+        return true;
+    }
+
     // ======================================================================
     // Component deployment passives
     // ======================================================================
