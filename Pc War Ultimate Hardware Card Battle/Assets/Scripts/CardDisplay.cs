@@ -37,6 +37,27 @@ public class CardDisplay : MonoBehaviour
     [SerializeField] private Vector2 immunityIconSize = new Vector2(54f, 36f);
     [SerializeField, Min(0f)] private float combinedStatusIconOffset = 16f;
 
+    [Header("Floating Combat Text")]
+    [SerializeField] private bool showFloatingCombatText = true;
+    [SerializeField] private Color damageTextColor =
+        new Color(1f, 0.28f, 0.32f, 1f);
+    [SerializeField] private Color healTextColor =
+        new Color(0.34f, 1f, 0.55f, 1f);
+    [SerializeField] private Color shieldTextColor =
+        new Color(0.2f, 0.86f, 1f, 1f);
+    [SerializeField] private Color stunTextColor =
+        new Color(0.78f, 0.48f, 1f, 1f);
+    [SerializeField] private Color immunityTextColor =
+        new Color(0.62f, 0.96f, 1f, 1f);
+    [SerializeField, Min(8f)] private float floatingTextFontSize = 20f;
+    [SerializeField, Min(0.2f)] private float floatingTextDuration = 0.9f;
+    [SerializeField, Min(0f)] private float floatingTextRise = 48f;
+    [SerializeField] private float floatingTextStartHeight = 12f;
+    [SerializeField, Min(24f)] private float floatingTextSlotSpacing = 34f;
+    [SerializeField, Range(0.2f, 1f)] private float floatingTextStartScale = 0.6f;
+    [SerializeField, Min(1f)] private float floatingTextOvershootScale = 1.18f;
+    [SerializeField, Min(0.05f)] private float floatingTextPopDuration = 0.18f;
+
     public TMP_Text nameText;
     public TMP_Text attackText;
     public TMP_Text defenseText;
@@ -85,6 +106,7 @@ public class CardDisplay : MonoBehaviour
     private int supportShieldAdded;
     private int supportHealthRestored;
     private readonly List<string> supportCardsUsed = new List<string>();
+    private readonly HashSet<int> activeFloatingTextSlots = new HashSet<int>();
     private int passiveAttackChange;
     private int passiveDefenseChange;
     private int passiveMaxHealthChange;
@@ -182,17 +204,32 @@ public class CardDisplay : MonoBehaviour
     {
         amount = Mathf.Max(0, amount);
 
-        if (amount == 0 || IsImmune)
+        if (amount == 0)
             return;
+
+        if (IsImmune)
+        {
+            ShowFloatingFeedback("IMMUNE", immunityTextColor);
+            return;
+        }
 
         PlayVisualFeedback(new Color(1f, 0.28f, 0.24f));
 
         int absorbedByShield = Mathf.Min(CurrentShield, amount);
         CurrentShield -= absorbedByShield;
         TrackDeploymentShieldDamage(absorbedByShield);
+        int healthBeforeDamage = CurrentHealth;
         CurrentHealth = Mathf.Max(
             0,
             CurrentHealth - (amount - absorbedByShield));
+        int healthDamage = healthBeforeDamage - CurrentHealth;
+
+        if (healthDamage > 0)
+            ShowFloatingFeedback($"-{healthDamage} HP", damageTextColor);
+
+        if (absorbedByShield > 0)
+            ShowFloatingFeedback(
+                $"-{absorbedByShield} SHIELD", shieldTextColor);
 
         if (attacker != null && Data != null)
         {
@@ -208,6 +245,7 @@ public class CardDisplay : MonoBehaviour
                 hddImmunityUsed = true;
                 ImmunityRounds = 1;
                 immunityTriggeredThisRound = true;
+                ShowFloatingFeedback("IMMUNITY", immunityTextColor);
             }
         }
 
@@ -268,6 +306,8 @@ public class CardDisplay : MonoBehaviour
             case SupportEffect.Shield:
                 CurrentShield += amount;
                 supportShieldAdded += amount;
+                if (amount > 0)
+                    ShowFloatingFeedback($"+{amount} SHIELD", shieldTextColor);
                 break;
         }
 
@@ -276,22 +316,35 @@ public class CardDisplay : MonoBehaviour
 
     public void Heal(int amount)
     {
+        int healthBeforeHeal = CurrentHealth;
         CurrentHealth = Mathf.Min(
             CurrentMaxHealth,
             CurrentHealth + Mathf.Max(0, amount));
+
+        int healthRestored = CurrentHealth - healthBeforeHeal;
+        if (healthRestored > 0)
+            ShowFloatingFeedback($"+{healthRestored} HP", healTextColor);
 
         RefreshStats();
     }
 
     public void StunForRounds(int rounds)
     {
-        StunRounds = Mathf.Max(StunRounds, Mathf.Max(1, rounds));
+        int updatedRounds = Mathf.Max(StunRounds, Mathf.Max(1, rounds));
+        if (updatedRounds > StunRounds)
+            ShowFloatingFeedback("STUNNED", stunTextColor);
+
+        StunRounds = updatedRounds;
         RefreshStats();
     }
 
     public void ReduceShield(int amount)
     {
+        int shieldBefore = CurrentShield;
         CurrentShield = Mathf.Max(0, CurrentShield - Mathf.Max(0, amount));
+        int shieldLost = shieldBefore - CurrentShield;
+        if (shieldLost > 0)
+            ShowFloatingFeedback($"-{shieldLost} SHIELD", shieldTextColor);
         RefreshStats();
     }
 
@@ -360,8 +413,12 @@ public class CardDisplay : MonoBehaviour
             // restores the max-health bonus without repeatedly healing it.
             if (healthDelta > 0 && !deploymentHealthGranted)
             {
+                int healthBeforeGrant = CurrentHealth;
                 CurrentHealth = Mathf.Min(
                     CurrentMaxHealth, CurrentHealth + healthDelta);
+                int healthGranted = CurrentHealth - healthBeforeGrant;
+                if (healthGranted > 0)
+                    ShowFloatingFeedback($"+{healthGranted} HP", healTextColor);
                 deploymentHealthGranted = true;
             }
             else
@@ -374,11 +431,20 @@ public class CardDisplay : MonoBehaviour
 
         if (shield != deploymentAuraShieldValue)
         {
+            int shieldBeforeChange = CurrentShield;
             int shieldDelta = shield - deploymentAuraShieldValue;
             RemoveDeploymentShieldAura();
             deploymentAuraShieldValue = shield;
             ApplyDeploymentShieldAura(shield);
             passiveShieldChange += shieldDelta;
+
+            int shieldChanged = CurrentShield - shieldBeforeChange;
+            if (shieldChanged != 0)
+            {
+                string sign = shieldChanged > 0 ? "+" : "";
+                ShowFloatingFeedback(
+                    $"{sign}{shieldChanged} SHIELD", shieldTextColor);
+            }
         }
 
         RefreshStats();
@@ -402,10 +468,14 @@ public class CardDisplay : MonoBehaviour
     private void RemoveDeploymentShieldAura()
     {
         if (deploymentAuraShieldRemaining > 0)
+        {
             CurrentShield = Mathf.Max(
                 0, CurrentShield - deploymentAuraShieldRemaining);
+        }
         else if (deploymentAuraShieldRemaining < 0)
+        {
             CurrentShield += -deploymentAuraShieldRemaining;
+        }
 
         deploymentAuraShieldRemaining = 0;
     }
@@ -745,6 +815,111 @@ public class CardDisplay : MonoBehaviour
 
         RestoreGraphicColors();
         feedbackCoroutine = StartCoroutine(FlashCard(effectColor));
+    }
+
+    private void ShowFloatingFeedback(
+        string message,
+        Color color)
+    {
+        if (!showFloatingCombatText || string.IsNullOrWhiteSpace(message))
+            return;
+
+        RectTransform cardRect = GetComponent<RectTransform>();
+        if (cardRect == null)
+            return;
+
+        Transform effectParent = GetStatusEffectParent(cardRect);
+        int textSlot = 0;
+        while (activeFloatingTextSlots.Contains(textSlot))
+            textSlot++;
+        activeFloatingTextSlots.Add(textSlot);
+
+        GameObject textObject = new GameObject(
+            "FloatingCombatText",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(TextMeshProUGUI));
+        textObject.layer = effectParent.gameObject.layer;
+        textObject.transform.SetParent(effectParent, false);
+
+        RectTransform textRect = textObject.GetComponent<RectTransform>();
+        textRect.anchorMin = new Vector2(0.5f, 0.5f);
+        textRect.anchorMax = new Vector2(0.5f, 0.5f);
+        textRect.pivot = new Vector2(0.5f, 0.5f);
+        textRect.sizeDelta = new Vector2(190f, 40f);
+        textRect.localScale = Vector3.one * floatingTextStartScale;
+
+        Vector2 startPosition = new Vector2(
+            0f, floatingTextStartHeight + textSlot * floatingTextSlotSpacing);
+        textRect.anchoredPosition = startPosition;
+
+        TextMeshProUGUI label = textObject.GetComponent<TextMeshProUGUI>();
+        label.font = nameText != null && nameText.font != null
+            ? nameText.font
+            : TMP_Settings.defaultFontAsset;
+        label.text = message;
+        label.color = color;
+        label.fontSize = floatingTextFontSize;
+        label.fontStyle = FontStyles.Bold;
+        label.alignment = TextAlignmentOptions.Center;
+        label.textWrappingMode = TextWrappingModes.NoWrap;
+        label.overflowMode = TextOverflowModes.Overflow;
+        label.raycastTarget = false;
+
+        textRect.SetAsLastSibling();
+        StartCoroutine(AnimateFloatingFeedback(
+            label, textRect, startPosition, textSlot));
+    }
+
+    private IEnumerator AnimateFloatingFeedback(
+        TMP_Text label,
+        RectTransform textRect,
+        Vector2 startPosition,
+        int textSlot)
+    {
+        float duration = Mathf.Max(0.2f, floatingTextDuration);
+        float popDuration = Mathf.Clamp(
+            floatingTextPopDuration, 0.05f, duration);
+        Vector2 endPosition = startPosition + Vector2.up * floatingTextRise;
+        float elapsed = 0f;
+
+        while (elapsed < duration && label != null && textRect != null)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float easedProgress = 1f - Mathf.Pow(1f - progress, 2f);
+
+            textRect.anchoredPosition = Vector2.Lerp(
+                startPosition, endPosition, easedProgress);
+
+            float popProgress = Mathf.Clamp01(elapsed / popDuration);
+            float scale;
+            if (popProgress < 0.55f)
+            {
+                float growProgress = popProgress / 0.55f;
+                float easedGrow = 1f - Mathf.Pow(1f - growProgress, 3f);
+                scale = Mathf.Lerp(
+                    floatingTextStartScale,
+                    floatingTextOvershootScale,
+                    easedGrow);
+            }
+            else
+            {
+                float settleProgress = (popProgress - 0.55f) / 0.45f;
+                float easedSettle = settleProgress * settleProgress *
+                    (3f - 2f * settleProgress);
+                scale = Mathf.Lerp(
+                    floatingTextOvershootScale, 1f, easedSettle);
+            }
+
+            textRect.localScale = Vector3.one * scale;
+            label.alpha = 1f - progress;
+            yield return null;
+        }
+
+        activeFloatingTextSlots.Remove(textSlot);
+        if (textRect != null)
+            Destroy(textRect.gameObject);
     }
 
     private IEnumerator FlashCard(Color effectColor)

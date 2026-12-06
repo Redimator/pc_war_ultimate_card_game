@@ -94,6 +94,8 @@ public class BattleTurnManager : MonoBehaviour
     public int MaximumRerolls => Mathf.Max(0, maximumRerolls);
 
     public int ComponentPlaysPerTurn => componentPlaysPerTurn;
+    public bool CanPlayComponentFromHand =>
+        CanPlayerAct && HasComponentPlaysLeft;
 
     private PlayerCardSpawner playerSpawner;
     private PlayerCardSpawner opponentSpawner;
@@ -223,13 +225,15 @@ public class BattleTurnManager : MonoBehaviour
             return false;
         }
 
-        if (IsPlayerBattleSlot(sourceSlot.transform))
-            return false;
-
         CardData data = GetCardData(card);
 
         if (data == null)
             return false;
+
+        // Deployed components may be repositioned or returned to hand without
+        // spending another play. The play limit only applies to hand cards.
+        if (IsPlayerBattleSlot(sourceSlot.transform))
+            return data.cardType == CardType.Component;
 
         return data.cardType == CardType.Support
             ? HasSupportPlaysLeft
@@ -238,7 +242,8 @@ public class BattleTurnManager : MonoBehaviour
 
     public void NotifyPlayerPlayedCard(
         DraggableCard card,
-        CardSlot destination)
+        CardSlot destination,
+        Transform sourceSlot = null)
     {
         if (card == null || destination == null)
             return;
@@ -253,6 +258,10 @@ public class BattleTurnManager : MonoBehaviour
         CardData data = GetCardData(card);
 
         if (data == null)
+            return;
+
+        // Moving an existing board component does not count as a new play.
+        if (IsPlayerBattleSlot(sourceSlot))
             return;
 
         if (data.cardType == CardType.Support)

@@ -88,7 +88,10 @@ public class DraggableCard : MonoBehaviour,
             : null;
 
         if (destination != originalParent && destinationSlot != null)
-            BattleTurnManager.Instance?.NotifyPlayerPlayedCard(this, destinationSlot);
+        {
+            BattleTurnManager.Instance?.NotifyPlayerPlayedCard(
+                this, destinationSlot, originalParent);
+        }
 
         originalParent = null;
     }

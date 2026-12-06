@@ -52,15 +52,18 @@ public class CardSlot : MonoBehaviour, IDropHandler
                 return;
             }
 
-            // Dropping a hand component on an occupied lane swaps the old one back
-            // into the hand slot where the new card came from.
+            // Swap components between lanes, or swap a hand component into an
+            // occupied lane and return the old one to the hand.
             if (targetComponent != null)
             {
                 CardSlot sourceSlot = oldSlot.GetComponent<CardSlot>();
                 bool cameFromHand = sourceSlot != null && sourceSlot.isPlayerSlot &&
                     !manager.IsPlayerBattleSlot(sourceSlot.transform);
+                bool cameFromBattle = sourceSlot != null && sourceSlot.isPlayerSlot &&
+                    manager.IsPlayerBattleSlot(sourceSlot.transform);
 
-                if (droppedData == null || droppedData.cardType != CardType.Component || !cameFromHand)
+                if (droppedData == null || droppedData.cardType != CardType.Component ||
+                    (!cameFromHand && !cameFromBattle))
                     return;
 
                 targetComponent.transform.SetParent(oldSlot, false);
@@ -80,9 +83,31 @@ public class CardSlot : MonoBehaviour, IDropHandler
 
             if (otherCard != null && otherCard != card)
             {
+                CardSlot sourceSlot = oldSlot.GetComponent<CardSlot>();
+                bool cameFromBattle = sourceSlot != null && manager != null &&
+                    manager.IsPlayerBattleSlot(sourceSlot.transform);
+
+                // Returning a deployed component into an occupied hand slot
+                // puts that hand component onto the vacated lane. Keep this
+                // swap within the normal per-turn component play limit.
+                if (cameFromBattle &&
+                    (GetCardData(otherCard)?.cardType != CardType.Component ||
+                     !manager.CanPlayComponentFromHand))
+                {
+                    return;
+                }
+
                 otherCard.transform.SetParent(oldSlot, false);
                 otherCard.GetComponent<RectTransform>().anchoredPosition =
                     Vector2.zero;
+
+                if (cameFromBattle)
+                {
+                    otherCard.GetComponentInChildren<CardHover>(true)
+                        ?.RefreshRestPosition();
+                    manager.NotifyPlayerPlayedCard(
+                        otherCard, sourceSlot, transform);
+                }
             }
         }
 

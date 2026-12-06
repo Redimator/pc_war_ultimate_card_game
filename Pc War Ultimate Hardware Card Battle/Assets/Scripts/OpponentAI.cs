@@ -6,7 +6,8 @@ public enum AIDifficulty
 {
     Easy,
     Normal,
-    Hard
+    Hard,
+    Insane
 }
 
 /// <summary>Chooses component lanes and support targets for the opponent.</summary>
@@ -32,21 +33,20 @@ public class OpponentAI : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float easySupportChance = 0.5f;
     [SerializeField, Min(0f)] private float easyRandomness = 20f;
 
-    [Header("Hard Tuning")]
+    [Header("Hard and Insane Tuning")]
     [SerializeField, Min(0f)] private float killBonus = 10f;
     [SerializeField, Min(0f)] private float deathPenalty = 8f;
     [SerializeField, Min(0f)] private float blockWeight = 1.5f;
     [SerializeField, Min(0f)] private float directAttackWeight = 2f;
 
-    // Keep in step with the passive bonus in BattleTurnManager.
     private const int PassiveBonus = 2;
 
     public AIDifficulty Difficulty => difficulty;
 
-    /// <summary>For UI buttons: 0 = Easy, 1 = Normal, 2 = Hard.</summary>
+    /// <summary>For UI buttons: 0 = Easy, 1 = Normal, 2 = Hard, 3 = Insane.</summary>
     public void SetDifficulty(int level)
     {
-        difficulty = (AIDifficulty)Mathf.Clamp(level, 0, 2);
+        difficulty = (AIDifficulty)Mathf.Clamp(level, 0, 3);
     }
 
     // ======================================================================
@@ -159,8 +159,11 @@ public class OpponentAI : MonoBehaviour
             case AIDifficulty.Hard:
                 return ScoreHardMove(own, enemy) + Random.Range(0f, 0.05f);
 
+            case AIDifficulty.Insane:
+                return ScoreInsaneMove(own, enemy);
+
             default:
-                return ScoreNormalMove(own.Data, enemyData) + Random.Range(0f, 0.2f);
+                return ScoreNormalMove(own, enemy, enemyData) + Random.Range(0f, 0.2f);
         }
     }
 
@@ -169,22 +172,29 @@ public class OpponentAI : MonoBehaviour
         return card.attack * 2f + card.defense + card.health * 0.5f;
     }
 
-    private static float ScoreNormalMove(CardData own, CardData enemy)
+    private static float ScoreNormalMove(CardDisplay own, CardDisplay enemyDisplay, CardData enemy)
     {
-        float score = GetBaseScore(own);
+        float score = own.CurrentAttack * 1.8f + own.CurrentDefense * 1.2f +
+                      own.CurrentHealth * 0.6f + own.CurrentSpeed * 0.35f +
+                      own.CurrentPierce * 1.25f + own.CurrentShield * 0.8f;
         if (enemy == null)
             return score;
 
-        int damageDealt = Mathf.Max(1, own.attack - enemy.defense);
-        int damageTaken = Mathf.Max(1, enemy.attack - own.defense);
+        int damageDealt = Mathf.Max(0, own.CurrentAttack -
+            (enemyDisplay != null
+                ? enemyDisplay.GetEffectiveDefenseAgainst(own)
+                : Mathf.Max(0, enemy.defense - own.CurrentPierce)));
+        int damageTaken = enemyDisplay != null
+            ? GetSimulatedDamage(enemyDisplay, own)
+            : Mathf.Max(0, enemy.attack - own.CurrentDefense);
         return score + damageDealt * 1.5f - damageTaken;
     }
 
     // Looks at current stats, passives, speed, shields, stun, and blocking.
     private float ScoreHardMove(CardDisplay own, CardDisplay enemy)
     {
-        float score = GetBaseScore(own.Data);
-        int ownAttack = own.CurrentAttack + GetPassiveBonus(own, ComponentPassive.CpuTurbo);
+        float score = ScoreCardStats(own);
+        int ownAttack = own.CurrentAttack;
 
         if (enemy == null)
         {
@@ -192,12 +202,10 @@ public class OpponentAI : MonoBehaviour
             return score + directDamage * directAttackWeight;
         }
 
-        int ownDefense = own.CurrentDefense + GetPassiveBonus(own, ComponentPassive.RamFirewall);
-        int enemyAttack = enemy.CurrentAttack + GetPassiveBonus(enemy, ComponentPassive.CpuTurbo);
-        int enemyDefense = enemy.CurrentDefense + GetPassiveBonus(enemy, ComponentPassive.RamFirewall);
+        int enemyAttack = enemy.CurrentAttack;
 
-        int damageDealt = Mathf.Max(1, ownAttack - enemyDefense);
-        int damageTaken = enemy.IsStunned ? 0 : Mathf.Max(1, enemyAttack - ownDefense);
+        int damageDealt = GetSimulatedDamage(own, enemy);
+        int damageTaken = enemy.IsStunned ? 0 : GetSimulatedDamage(enemy, own);
 
         bool canKill = damageDealt >= enemy.CurrentHealth + enemy.CurrentShield;
         bool canDie = damageTaken >= own.CurrentHealth + own.CurrentShield;
@@ -220,6 +228,113 @@ public class OpponentAI : MonoBehaviour
         return score;
     }
 
+    // Insane evaluates the exchange in speed order and values team passive auras
+    // before choosing a lane. It deliberately has no random score noise.
+    private float ScoreInsaneMove(CardDisplay own, CardDisplay enemy)
+    {
+        float score = ScoreCardStats(own);
+        int activeAllies = CountDeployedComponents(opponentSlots);
+
+        if (enemy == null)
+        {
+            score += own.CurrentAttack * directAttackWeight * 1.5f;
+            score += ScoreNewTeamPassive(own, activeAllies);
+            return score;
+        }
+
+        // The player attacks first on a speed tie, so the opponent needs a strict lead.
+        bool ownActsFirst = own.CurrentSpeed > enemy.CurrentSpeed;
+        int damageToEnemy = GetSimulatedDamage(own, enemy);
+        int damageToOwn = enemy.IsStunned ? 0 : GetSimulatedDamage(enemy, own);
+        bool enemyDiesFirst = damageToEnemy >= enemy.CurrentHealth + enemy.CurrentShield;
+        bool ownDiesToCounter = damageToOwn >= own.CurrentHealth + own.CurrentShield;
+
+        if (ownActsFirst && enemyDiesFirst)
+            damageToOwn = 0;
+        else if (!ownActsFirst && ownDiesToCounter)
+            damageToEnemy = 0;
+
+        score += damageToEnemy * 2.2f - damageToOwn * 1.8f;
+        if (damageToEnemy >= enemy.CurrentHealth + enemy.CurrentShield)
+            score += killBonus * 1.5f;
+        if (damageToOwn >= own.CurrentHealth + own.CurrentShield)
+            score -= deathPenalty * 1.5f;
+
+        // A blocker prevents an opponent component from hitting the motherboard.
+        score += enemy.CurrentAttack * blockWeight * 1.5f;
+        score += ScoreNewTeamPassive(own, activeAllies);
+        return score;
+    }
+
+    private static float ScoreCardStats(CardDisplay card)
+    {
+        return card.CurrentAttack * 2f + card.CurrentDefense * 1.25f +
+               card.CurrentHealth * 0.65f + card.CurrentSpeed * 0.45f +
+               card.CurrentPierce * 1.4f + card.CurrentShield * 0.9f;
+    }
+
+    private static int GetSimulatedDamage(CardDisplay attacker, CardDisplay defender)
+    {
+        if (attacker == null || defender == null || attacker.IsStunned || defender.IsImmune)
+            return 0;
+
+        int effectiveDefense = defender.GetEffectiveDefenseAgainst(attacker);
+        return Mathf.Max(0, attacker.CurrentAttack - effectiveDefense);
+    }
+
+    private float ScoreNewTeamPassive(CardDisplay card, int deployedCount)
+    {
+        if (card.Data == null)
+            return 0f;
+
+        switch (card.Data.componentPassive)
+        {
+            case ComponentPassive.GpuTeamBoost:
+                if (HasDeployedPassive(ComponentPassive.GpuTeamBoost))
+                    return 0f;
+                return 12f + Mathf.Max(0, deployedCount) * 8f;
+            case ComponentPassive.PsuPower:
+                if (HasDeployedPassive(ComponentPassive.PsuPower))
+                    return 0f;
+                return 10f + Mathf.Max(0, deployedCount) * 7f;
+            case ComponentPassive.RamSpeed:
+                return 8f + Mathf.Max(0, deployedCount) * 4f;
+            default:
+                return 0f;
+        }
+    }
+
+    private bool HasDeployedPassive(ComponentPassive passive)
+    {
+        if (opponentSlots == null)
+            return false;
+
+        foreach (Transform slot in opponentSlots)
+        {
+            CardDisplay display = GetCardDisplay(FindComponentCard(slot));
+            if (display != null && display.Data != null &&
+                display.Data.componentPassive == passive)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int CountDeployedComponents(Transform[] slots)
+    {
+        int count = 0;
+        if (slots == null)
+            return count;
+
+        foreach (Transform slot in slots)
+        {
+            if (GetCardDisplay(FindComponentCard(slot)) != null)
+                count++;
+        }
+
+        return count;
+    }
+
     private static int GetPassiveBonus(CardDisplay card, ComponentPassive passive)
     {
         return card.Data.componentPassive == passive ? PassiveBonus : 0;
@@ -237,8 +352,7 @@ public class OpponentAI : MonoBehaviour
     // Support card decisions
     // ======================================================================
 
-    // Easy and Normal only consider the first usable support card.
-    // Hard compares every support card and target.
+    // Easy and Normal consider one usable support; Hard and Insane compare all.
     private void FindSupportMove(Transform playerSlots, out DraggableCard bestSupport,
         out DraggableCard bestTarget, out bool targetIsPlayer)
     {
@@ -265,8 +379,15 @@ public class OpponentAI : MonoBehaviour
                 targetIsPlayer = targetsPlayer;
             }
 
-            if (difficulty != AIDifficulty.Hard)
+            if (difficulty == AIDifficulty.Easy || difficulty == AIDifficulty.Normal)
                 break;
+        }
+
+        // Avoid spending a support on an effect with no real benefit.
+        if (difficulty == AIDifficulty.Insane && bestValue <= 0f)
+        {
+            bestSupport = null;
+            bestTarget = null;
         }
     }
 
@@ -285,11 +406,12 @@ public class OpponentAI : MonoBehaviour
             if (display == null || display.Data == null)
                 continue;
 
-            if (support.supportEffect == SupportEffect.Heal && display.CurrentHealth >= display.Data.health)
+            if (support.supportEffect == SupportEffect.Heal &&
+                display.CurrentHealth >= display.CurrentMaxHealth)
                 continue;
 
-            // Hard does not waste a stun on a card that is already stunned.
-            if (difficulty == AIDifficulty.Hard &&
+            // Skilled modes do not waste a stun on a card that is already stunned.
+            if ((difficulty == AIDifficulty.Hard || difficulty == AIDifficulty.Insane) &&
                 support.supportEffect == SupportEffect.Stun && display.IsStunned)
                 continue;
 
@@ -316,6 +438,10 @@ public class OpponentAI : MonoBehaviour
                 return ScoreSupportValue(support, target) +
                        ScoreSupportTarget(support.supportEffect, target) * 0.1f;
 
+            case AIDifficulty.Insane:
+                return ScoreSupportValue(support, target) * 2f +
+                       ScoreSupportTarget(support.supportEffect, target) * 0.2f;
+
             default:
                 return ScoreSupportTarget(support.supportEffect, target) + Random.Range(0f, 0.1f);
         }
@@ -325,10 +451,10 @@ public class OpponentAI : MonoBehaviour
     {
         return effect switch
         {
-            SupportEffect.Heal => card.Data.health - card.CurrentHealth,
+            SupportEffect.Heal => card.CurrentMaxHealth - card.CurrentHealth,
             SupportEffect.AttackBuff => card.CurrentAttack * 2f,
             SupportEffect.DefenseBuff => card.CurrentDefense * 2f,
-            SupportEffect.HealAndBuff => card.Data.health - card.CurrentHealth + card.CurrentAttack,
+            SupportEffect.HealAndBuff => card.CurrentMaxHealth - card.CurrentHealth + card.CurrentAttack,
             SupportEffect.SpeedBuff => card.CurrentSpeed * 2f,
             SupportEffect.Stun => card.CurrentAttack * 2f + card.CurrentSpeed,
             SupportEffect.Shield => card.CurrentHealth - card.CurrentShield,
@@ -340,7 +466,7 @@ public class OpponentAI : MonoBehaviour
     private static float ScoreSupportValue(CardData support, CardDisplay target)
     {
         float amount = support.supportAmount;
-        float missingHealth = Mathf.Max(0, target.Data.health - target.CurrentHealth);
+        float missingHealth = Mathf.Max(0, target.CurrentMaxHealth - target.CurrentHealth);
 
         return support.supportEffect switch
         {
