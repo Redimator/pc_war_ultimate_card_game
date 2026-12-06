@@ -9,8 +9,6 @@ public class CardDisplay : MonoBehaviour
 {
     private const float FeedbackDuration = 0.24f;
     private const float FeedbackStrength = 0.78f;
-    private const int SsdMaxStacks = 10;
-
     [Header("Shield Visual")]
     [SerializeField] private Material shieldEffectMaterial;
     [SerializeField] private Color shieldEffectColor =
@@ -58,6 +56,16 @@ public class CardDisplay : MonoBehaviour
     [SerializeField, Min(1f)] private float floatingTextOvershootScale = 1.18f;
     [SerializeField, Min(0.05f)] private float floatingTextPopDuration = 0.18f;
 
+    [Header("Speed Buff Visual")]
+    [SerializeField] private bool showSpeedBuffParticles = true;
+    [SerializeField] private Color speedBuffEffectColor =
+        new Color(0.38f, 1f, 0.48f, 1f);
+    [SerializeField, Range(1, 8)] private int speedBuffParticleCount = 5;
+    [SerializeField, Min(0.15f)] private float speedBuffParticleDuration = 0.85f;
+    [SerializeField, Min(0f)] private float speedBuffParticleRise = 78f;
+    [SerializeField, Min(8f)] private float speedBuffParticleFontSize = 34f;
+    [SerializeField, Min(0f)] private float speedBuffParticleSpread = 64f;
+
     public TMP_Text nameText;
     public TMP_Text attackText;
     public TMP_Text defenseText;
@@ -89,7 +97,6 @@ public class CardDisplay : MonoBehaviour
     private RectTransform immunityIconRect;
     private Material immunityMaterialInstance;
 
-    private bool hddImmunityUsed;
     private bool immunityTriggeredThisRound;
     private int deploymentAuraAttack;
     private int deploymentAuraDefense;
@@ -99,7 +106,7 @@ public class CardDisplay : MonoBehaviour
     private int deploymentAuraShieldValue;
     private int deploymentAuraShieldRemaining;
     private bool deploymentHealthGranted;
-    private int ssdAttackStacks;
+    private int[] passiveActivationCounts = new int[0];
     private int supportAttackBonus;
     private int supportDefenseBonus;
     private int supportSpeedBonus;
@@ -158,7 +165,6 @@ public class CardDisplay : MonoBehaviour
         StunRounds = 0;
         ImmunityRounds = 0;
 
-        hddImmunityUsed = false;
         immunityTriggeredThisRound = false;
         deploymentAuraAttack = 0;
         deploymentAuraDefense = 0;
@@ -168,7 +174,9 @@ public class CardDisplay : MonoBehaviour
         deploymentAuraShieldValue = 0;
         deploymentAuraShieldRemaining = 0;
         deploymentHealthGranted = false;
-        ssdAttackStacks = 0;
+        passiveActivationCounts = data.passiveEffects != null
+            ? new int[data.passiveEffects.Count]
+            : new int[0];
         supportAttackBonus = 0;
         supportDefenseBonus = 0;
         supportSpeedBonus = 0;
@@ -182,9 +190,6 @@ public class CardDisplay : MonoBehaviour
         passiveShieldChange = 0;
         passivePierceChange = 0;
         passiveHealthRestored = 0;
-
-        if (data.componentPassive == ComponentPassive.CpuPierce)
-            passivePierceChange = data.pierce;
 
         if (nameText != null)
             nameText.text = data.cardName;
@@ -231,23 +236,8 @@ public class CardDisplay : MonoBehaviour
             ShowFloatingFeedback(
                 $"-{absorbedByShield} SHIELD", shieldTextColor);
 
-        if (attacker != null && Data != null)
-        {
-            if (Data.componentPassive == ComponentPassive.NetworkCard)
-            {
-                attacker.StunForRounds(1);
-                HealLowestHealthAlly(friendlyCards, 2);
-            }
-
-            if (Data.componentPassive == ComponentPassive.Hdd &&
-                !hddImmunityUsed)
-            {
-                hddImmunityUsed = true;
-                ImmunityRounds = 1;
-                immunityTriggeredThisRound = true;
-                ShowFloatingFeedback("IMMUNITY", immunityTextColor);
-            }
-        }
+        if (attacker != null)
+            TriggerPassiveEffects(PassiveTrigger.WhenHit, attacker, friendlyCards);
 
         RefreshStats();
     }
@@ -297,6 +287,8 @@ public class CardDisplay : MonoBehaviour
             case SupportEffect.SpeedBuff:
                 CurrentSpeed += amount;
                 supportSpeedBonus += amount;
+                if (amount > 0)
+                    ShowSpeedBuffEffect(amount);
                 break;
 
             case SupportEffect.Stun:
@@ -364,6 +356,9 @@ public class CardDisplay : MonoBehaviour
         CurrentShield += shield;
         CurrentPierce += pierce;
 
+        if (speed > 0)
+            ShowSpeedBuffEffect(speed);
+
         passiveAttackChange += attack;
         passiveDefenseChange += defense;
         passiveMaxHealthChange += health;
@@ -396,9 +391,13 @@ public class CardDisplay : MonoBehaviour
         CurrentDefense = ApplyAuraDelta(
             ref deploymentAuraDefense, defense, CurrentDefense,
             ref passiveDefenseChange);
+        int previousSpeed = CurrentSpeed;
         CurrentSpeed = ApplyAuraDelta(
             ref deploymentAuraSpeed, speed, CurrentSpeed,
             ref passiveSpeedChange);
+        int speedGain = CurrentSpeed - previousSpeed;
+        if (speedGain > 0)
+            ShowSpeedBuffEffect(speedGain);
         CurrentPierce = ApplyAuraDelta(
             ref deploymentAuraPierce, pierce, CurrentPierce,
             ref passivePierceChange);
@@ -512,17 +511,157 @@ public class CardDisplay : MonoBehaviour
         }
     }
 
-    public void RegisterResolvedAttack()
+    public void RegisterResolvedAttack(
+        List<CardDisplay> friendlyCards,
+        CardDisplay opponent)
     {
-        if (Data == null ||
-            Data.componentPassive != ComponentPassive.Ssd ||
-            ssdAttackStacks >= SsdMaxStacks)
+        TriggerPassiveEffects(
+            PassiveTrigger.AfterAttack, opponent, friendlyCards);
+    }
+
+    private void TriggerPassiveEffects(
+        PassiveTrigger trigger,
+        CardDisplay opponent,
+        List<CardDisplay> friendlyCards)
+    {
+        if (Data == null || Data.passiveEffects == null)
             return;
 
-        ssdAttackStacks++;
-        CurrentAttack += 2;
-        passiveAttackChange += 2;
+        for (int i = 0; i < Data.passiveEffects.Count; i++)
+        {
+            PassiveEffectData effect = Data.passiveEffects[i];
+            if (effect == null || effect.trigger != trigger || effect.amount <= 0)
+                continue;
 
+            if (!TryActivatePassiveEffect(i, effect))
+                continue;
+
+            ApplyTriggeredPassiveEffect(effect, opponent, friendlyCards);
+        }
+    }
+
+    private bool TryActivatePassiveEffect(int index, PassiveEffectData effect)
+    {
+        if (effect.maxActivations <= 0)
+            return true;
+
+        if (index >= passiveActivationCounts.Length ||
+            passiveActivationCounts[index] >= effect.maxActivations)
+            return false;
+
+        passiveActivationCounts[index]++;
+        return true;
+    }
+
+    private void ApplyTriggeredPassiveEffect(
+        PassiveEffectData effect,
+        CardDisplay opponent,
+        List<CardDisplay> friendlyCards)
+    {
+        switch (effect.target)
+        {
+            case PassiveTarget.Self:
+                ApplyPassiveAction(this, effect);
+                break;
+
+            case PassiveTarget.Opponent:
+            case PassiveTarget.SameLaneOpponent:
+                ApplyPassiveAction(opponent, effect);
+                break;
+
+            case PassiveTarget.FriendlyTeam:
+                if (friendlyCards == null)
+                    return;
+                foreach (CardDisplay friendlyCard in friendlyCards)
+                    ApplyPassiveAction(friendlyCard, effect);
+                break;
+
+            case PassiveTarget.LowestHealthFriendly:
+            {
+                CardDisplay lowestHealthAlly = FindLowestHealthAlly(
+                    friendlyCards,
+                    effect.action == PassiveAction.Heal);
+                ApplyPassiveAction(lowestHealthAlly, effect);
+                break;
+            }
+        }
+    }
+
+    private void ApplyPassiveAction(
+        CardDisplay target,
+        PassiveEffectData effect)
+    {
+        if (target == null)
+            return;
+
+        int amount = Mathf.Max(0, effect.amount);
+        switch (effect.action)
+        {
+            case PassiveAction.AddAttack:
+                target.CurrentAttack += amount;
+                target.passiveAttackChange += amount;
+                break;
+
+            case PassiveAction.AddDefense:
+                target.CurrentDefense += amount;
+                target.passiveDefenseChange += amount;
+                break;
+
+            case PassiveAction.AddMaxHealth:
+                target.CurrentMaxHealth += amount;
+                target.CurrentHealth += amount;
+                target.passiveMaxHealthChange += amount;
+                break;
+
+            case PassiveAction.AddSpeed:
+                target.CurrentSpeed += amount;
+                target.passiveSpeedChange += amount;
+                target.ShowSpeedBuffEffect(amount);
+                break;
+
+            case PassiveAction.AddPierce:
+                target.CurrentPierce += amount;
+                target.passivePierceChange += amount;
+                break;
+
+            case PassiveAction.AddShield:
+                target.CurrentShield += amount;
+                target.passiveShieldChange += amount;
+                target.ShowFloatingFeedback($"+{amount} SHIELD", target.shieldTextColor);
+                break;
+
+            case PassiveAction.ReduceShield:
+                target.ReduceShield(amount);
+                break;
+
+            case PassiveAction.Heal:
+            {
+                int healthBeforeHeal = target.CurrentHealth;
+                target.Heal(amount);
+                target.passiveHealthRestored += target.CurrentHealth - healthBeforeHeal;
+                break;
+            }
+
+            case PassiveAction.Stun:
+                target.StunForRounds(amount + 1);
+                break;
+
+            case PassiveAction.GrantImmunity:
+                target.GrantImmunityForRounds(amount);
+                break;
+        }
+
+        target.RefreshStats();
+    }
+
+    private void GrantImmunityForRounds(int rounds)
+    {
+        if (rounds <= 0)
+            return;
+
+        ImmunityRounds = Mathf.Max(ImmunityRounds, rounds);
+        immunityTriggeredThisRound = true;
+        ShowFloatingFeedback("IMMUNITY", immunityTextColor);
         RefreshStats();
     }
 
@@ -557,12 +696,12 @@ public class CardDisplay : MonoBehaviour
         RefreshStats();
     }
 
-    private void HealLowestHealthAlly(
+    private static CardDisplay FindLowestHealthAlly(
         List<CardDisplay> friendlyCards,
-        int amount)
+        bool mustBeInjured)
     {
         if (friendlyCards == null)
-            return;
+            return null;
 
         CardDisplay lowest = null;
 
@@ -571,7 +710,8 @@ public class CardDisplay : MonoBehaviour
             if (card == null || card.Data == null || card.CurrentHealth <= 0)
                 continue;
 
-            if (card.CurrentHealth >= card.CurrentMaxHealth)
+            if (mustBeInjured &&
+                card.CurrentHealth >= card.CurrentMaxHealth)
                 continue;
 
             if (lowest == null ||
@@ -581,12 +721,7 @@ public class CardDisplay : MonoBehaviour
             }
         }
 
-        if (lowest == null)
-            return;
-
-        int healthBeforeHeal = lowest.CurrentHealth;
-        lowest.Heal(amount);
-        lowest.passiveHealthRestored += lowest.CurrentHealth - healthBeforeHeal;
+        return lowest;
     }
 
     private void RefreshStats()
@@ -869,6 +1004,125 @@ public class CardDisplay : MonoBehaviour
         textRect.SetAsLastSibling();
         StartCoroutine(AnimateFloatingFeedback(
             label, textRect, startPosition, textSlot));
+    }
+
+    private void ShowSpeedBuffEffect(int speedGain)
+    {
+        if (speedGain <= 0)
+            return;
+
+        ShowFloatingFeedback($"+{speedGain} SPEED", speedBuffEffectColor);
+
+        if (!showSpeedBuffParticles)
+            return;
+
+        RectTransform cardRect = GetComponent<RectTransform>();
+        if (cardRect == null)
+            return;
+
+        Transform effectParent = GetStatusEffectParent(cardRect);
+        int particleCount = Mathf.Clamp(speedBuffParticleCount, 1, 8);
+
+        for (int i = 0; i < particleCount; i++)
+        {
+            GameObject particleObject = new GameObject(
+                "SpeedBuffArrowParticle",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(TextMeshProUGUI),
+                typeof(Outline));
+            particleObject.layer = effectParent.gameObject.layer;
+            particleObject.transform.SetParent(effectParent, false);
+
+            RectTransform particleRect =
+                particleObject.GetComponent<RectTransform>();
+            particleRect.anchorMin = new Vector2(0.5f, 0.5f);
+            particleRect.anchorMax = new Vector2(0.5f, 0.5f);
+            particleRect.pivot = new Vector2(0.5f, 0.5f);
+            particleRect.sizeDelta = new Vector2(42f, 46f);
+
+            TextMeshProUGUI arrow =
+                particleObject.GetComponent<TextMeshProUGUI>();
+            arrow.font = nameText != null && nameText.font != null
+                ? nameText.font
+                : TMP_Settings.defaultFontAsset;
+            arrow.text = "↑";
+            arrow.color = speedBuffEffectColor;
+            arrow.fontSize = speedBuffParticleFontSize;
+            arrow.fontStyle = FontStyles.Bold;
+            arrow.alignment = TextAlignmentOptions.Center;
+            arrow.raycastTarget = false;
+
+            Outline glow = particleObject.GetComponent<Outline>();
+            glow.effectColor = new Color(
+                speedBuffEffectColor.r,
+                speedBuffEffectColor.g,
+                speedBuffEffectColor.b,
+                0.65f);
+            glow.effectDistance = new Vector2(2f, 2f);
+            glow.useGraphicAlpha = true;
+
+            float spread = speedBuffParticleSpread * 0.5f;
+            Vector2 startPosition = new Vector2(
+                Random.Range(-spread, spread),
+                Random.Range(-10f, 12f));
+            particleRect.anchoredPosition = startPosition;
+            particleRect.localScale = Vector3.one * Random.Range(0.65f, 1f);
+            particleRect.SetAsLastSibling();
+
+            StartCoroutine(AnimateSpeedBuffParticle(
+                arrow,
+                glow,
+                particleRect,
+                startPosition,
+                i * 0.065f));
+        }
+    }
+
+    private IEnumerator AnimateSpeedBuffParticle(
+        TextMeshProUGUI arrow,
+        Outline glow,
+        RectTransform particleRect,
+        Vector2 startPosition,
+        float startDelay)
+    {
+        if (startDelay > 0f)
+            yield return new WaitForSecondsRealtime(startDelay);
+
+        float duration = Mathf.Max(0.15f, speedBuffParticleDuration);
+        float elapsed = 0f;
+        Color baseColor = speedBuffEffectColor;
+        float startScale = particleRect.localScale.x;
+
+        while (elapsed < duration && arrow != null && particleRect != null)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float easedProgress = 1f - Mathf.Pow(1f - progress, 2f);
+            float alpha = 1f - Mathf.SmoothStep(0.18f, 1f, progress);
+
+            particleRect.anchoredPosition = startPosition +
+                Vector2.up * (speedBuffParticleRise * easedProgress);
+            float scale = startScale * Mathf.Lerp(0.9f, 1.2f, progress);
+            particleRect.localScale = Vector3.one * scale;
+            arrow.color = new Color(
+                baseColor.r,
+                baseColor.g,
+                baseColor.b,
+                baseColor.a * alpha);
+
+            if (glow != null)
+            {
+                Color glowColor = glow.effectColor;
+                glowColor.a = 0.65f * alpha;
+                glow.effectColor = glowColor;
+            }
+
+            yield return null;
+        }
+
+        if (particleRect != null)
+            Destroy(particleRect.gameObject);
     }
 
     private IEnumerator AnimateFloatingFeedback(

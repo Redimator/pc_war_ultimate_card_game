@@ -19,8 +19,36 @@ MonoBehaviour:
   health: 6
   speed: 1
   pierce: 0
-  componentPassive: 9
-  passiveDescription: While deployed, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.
+  passiveName: HDD Fortification
+  passiveDescription: "Self Scan: \nIncreases its on Max Health by 5, and gains 12 shield.\nDefragmentation: \nAfter attacking an opponent, reduce its shield by 1, up to five times.\nScan Interruption: After being hit by an opponent, gains 1 round of immunity.\nDisc Health Checker: \nEach Attack increases the lowest components health by 2. "
+  passiveEffects:
+  - trigger: 0
+    target: 0
+    action: 2
+    amount: 5
+    maxActivations: 0
+  - trigger: 0
+    target: 0
+    action: 5
+    amount: 12
+    maxActivations: 0
+  - trigger: 2
+    target: 2
+    action: 6
+    amount: 1
+    maxActivations: 5
+  - trigger: 1
+    target: 0
+    action: 9
+    amount: 1
+    maxActivations: 1
+  - trigger: 2
+    target: 4
+    action: 7
+    amount: 2
+    maxActivations: 0
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 0
   supportAmount: 3
   description: 

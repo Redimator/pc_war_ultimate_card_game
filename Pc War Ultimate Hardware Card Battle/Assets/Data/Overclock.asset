@@ -18,8 +18,12 @@ MonoBehaviour:
   defense: 0
   health: 1
   speed: 0
-  componentPassive: 0
+  pierce: 0
+  passiveName: 
   passiveDescription: 
+  passiveEffects: []
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 2
   supportAmount: 2
-  description: Adds 2 attack to a friendly component for the rest of the game.
+  description: Adds 2 attack to a component.

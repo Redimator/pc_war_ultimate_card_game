@@ -18,8 +18,12 @@ MonoBehaviour:
   defense: 0
   health: 1
   speed: 0
-  componentPassive: 0
+  pierce: 0
+  passiveName: 
   passiveDescription: 
+  passiveEffects: []
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 6
   supportAmount: 1
-  description: Stun an opposing component for its next battle round.
+  description: Stuns a component for 1 round.

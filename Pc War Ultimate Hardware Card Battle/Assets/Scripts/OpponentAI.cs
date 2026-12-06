@@ -39,8 +39,6 @@ public class OpponentAI : MonoBehaviour
     [SerializeField, Min(0f)] private float blockWeight = 1.5f;
     [SerializeField, Min(0f)] private float directAttackWeight = 2f;
 
-    private const int PassiveBonus = 2;
-
     public AIDifficulty Difficulty => difficulty;
 
     /// <summary>For UI buttons: 0 = Easy, 1 = Normal, 2 = Hard, 3 = Insane.</summary>
@@ -198,8 +196,9 @@ public class OpponentAI : MonoBehaviour
 
         if (enemy == null)
         {
-            int directDamage = ownAttack + GetPassiveBonus(own, ComponentPassive.GpuOverdrive);
-            return score + directDamage * directAttackWeight;
+            return score + ownAttack * directAttackWeight +
+                   ScoreNewTeamPassive(
+                       own, CountDeployedComponents(opponentSlots));
         }
 
         int enemyAttack = enemy.CurrentAttack;
@@ -219,9 +218,11 @@ public class OpponentAI : MonoBehaviour
         // Blocking stops this card from hitting the motherboard directly.
         int blockedDamage = enemy.IsStunned
             ? 0
-            : enemyAttack + GetPassiveBonus(enemy, ComponentPassive.GpuOverdrive);
+            : enemyAttack;
 
         score += damageDealt * 1.5f - damageTaken + blockedDamage * blockWeight;
+        score += ScoreNewTeamPassive(
+            own, CountDeployedComponents(opponentSlots));
         if (canKill) score += killBonus;
         if (canDie) score -= deathPenalty;
 
@@ -270,7 +271,8 @@ public class OpponentAI : MonoBehaviour
     {
         return card.CurrentAttack * 2f + card.CurrentDefense * 1.25f +
                card.CurrentHealth * 0.65f + card.CurrentSpeed * 0.45f +
-               card.CurrentPierce * 1.4f + card.CurrentShield * 0.9f;
+               card.CurrentPierce * 1.4f + card.CurrentShield * 0.9f +
+               ScoreTriggeredPassives(card.Data);
     }
 
     private static int GetSimulatedDamage(CardDisplay attacker, CardDisplay defender)
@@ -284,40 +286,103 @@ public class OpponentAI : MonoBehaviour
 
     private float ScoreNewTeamPassive(CardDisplay card, int deployedCount)
     {
-        if (card.Data == null)
+        if (card.Data == null || card.Data.passiveEffects == null ||
+            HasReachedPassiveStackLimit(card.Data))
             return 0f;
 
-        switch (card.Data.componentPassive)
+        float score = 0f;
+        int teamSizeAfterPlay = Mathf.Max(1, deployedCount + 1);
+
+        foreach (PassiveEffectData effect in card.Data.passiveEffects)
         {
-            case ComponentPassive.GpuTeamBoost:
-                if (HasDeployedPassive(ComponentPassive.GpuTeamBoost))
-                    return 0f;
-                return 12f + Mathf.Max(0, deployedCount) * 8f;
-            case ComponentPassive.PsuPower:
-                if (HasDeployedPassive(ComponentPassive.PsuPower))
-                    return 0f;
-                return 10f + Mathf.Max(0, deployedCount) * 7f;
-            case ComponentPassive.RamSpeed:
-                return 8f + Mathf.Max(0, deployedCount) * 4f;
-            default:
-                return 0f;
+            if (effect == null ||
+                effect.trigger != PassiveTrigger.WhileDeployed ||
+                effect.amount <= 0)
+                continue;
+
+            int affectedComponents =
+                effect.target == PassiveTarget.FriendlyTeam
+                    ? teamSizeAfterPlay
+                    : 1;
+            score += effect.amount * GetPassiveActionWeight(effect.action) *
+                     affectedComponents;
         }
+
+        return score;
     }
 
-    private bool HasDeployedPassive(ComponentPassive passive)
+    private bool HasReachedPassiveStackLimit(CardData data)
     {
-        if (opponentSlots == null)
+        if (string.IsNullOrWhiteSpace(data.passiveStackGroup) ||
+            data.passiveStackLimit <= 0 || opponentSlots == null)
             return false;
 
+        string group = data.passiveStackGroup.Trim();
+        int deployedSources = 0;
         foreach (Transform slot in opponentSlots)
         {
             CardDisplay display = GetCardDisplay(FindComponentCard(slot));
-            if (display != null && display.Data != null &&
-                display.Data.componentPassive == passive)
-                return true;
+            if (display == null || display.Data == null ||
+                display.Data.passiveEffects == null ||
+                !string.Equals(
+                    display.Data.passiveStackGroup?.Trim(),
+                    group,
+                    System.StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            foreach (PassiveEffectData effect in display.Data.passiveEffects)
+            {
+                if (effect != null &&
+                    effect.trigger == PassiveTrigger.WhileDeployed &&
+                    effect.amount > 0)
+                {
+                    deployedSources++;
+                    break;
+                }
+            }
         }
 
-        return false;
+        return deployedSources >= data.passiveStackLimit;
+    }
+
+    private static float ScoreTriggeredPassives(CardData data)
+    {
+        if (data == null || data.passiveEffects == null)
+            return 0f;
+
+        float score = 0f;
+        foreach (PassiveEffectData effect in data.passiveEffects)
+        {
+            if (effect == null || effect.amount <= 0 ||
+                effect.trigger == PassiveTrigger.WhileDeployed)
+                continue;
+
+            float activationEstimate = effect.maxActivations > 0
+                ? Mathf.Min(effect.maxActivations, 2)
+                : 1f;
+            score += effect.amount * GetPassiveActionWeight(effect.action) *
+                     activationEstimate * 0.55f;
+        }
+
+        return score;
+    }
+
+    private static float GetPassiveActionWeight(PassiveAction action)
+    {
+        return action switch
+        {
+            PassiveAction.AddAttack => 1.8f,
+            PassiveAction.AddDefense => 1.2f,
+            PassiveAction.AddMaxHealth => 0.5f,
+            PassiveAction.AddSpeed => 0.45f,
+            PassiveAction.AddPierce => 1.4f,
+            PassiveAction.AddShield => 0.9f,
+            PassiveAction.ReduceShield => 0.9f,
+            PassiveAction.Heal => 0.65f,
+            PassiveAction.Stun => 1.5f,
+            PassiveAction.GrantImmunity => 1f,
+            _ => 0f
+        };
     }
 
     private static int CountDeployedComponents(Transform[] slots)
@@ -333,11 +398,6 @@ public class OpponentAI : MonoBehaviour
         }
 
         return count;
-    }
-
-    private static int GetPassiveBonus(CardDisplay card, ComponentPassive passive)
-    {
-        return card.Data.componentPassive == passive ? PassiveBonus : 0;
     }
 
     private static CardDisplay GetPlayerComponent(Transform playerSlots, int laneIndex)

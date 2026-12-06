@@ -1,4 +1,6 @@
 
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 public enum CardType
@@ -19,19 +21,48 @@ public enum SupportEffect
     Shield
 }
 
-public enum ComponentPassive
+public enum PassiveTrigger
 {
-    None,
-    RamFirewall,
-    CpuTurbo,
-    GpuOverdrive,
-    CpuPierce,
-    GpuTeamBoost,
-    PsuPower,
-    RamSpeed,
-    NetworkCard,
-    Hdd,
-    Ssd
+    WhileDeployed,
+    WhenHit,
+    AfterAttack
+}
+
+public enum PassiveTarget
+{
+    Self,
+    FriendlyTeam,
+    SameLaneOpponent,
+    Opponent,
+    LowestHealthFriendly
+}
+
+public enum PassiveAction
+{
+    AddAttack,
+    AddDefense,
+    AddMaxHealth,
+    AddSpeed,
+    AddPierce,
+    AddShield,
+    ReduceShield,
+    Heal,
+    Stun,
+    GrantImmunity
+}
+
+[Serializable]
+public class PassiveEffectData
+{
+    [Tooltip("WhileDeployed applies reversible stat auras. WhenHit and AfterAttack trigger once per matching event.")]
+    public PassiveTrigger trigger;
+    [Tooltip("Choose this card, its team, the opposing component, or its lowest-health teammate as the target.")]
+    public PassiveTarget target;
+    [Tooltip("WhileDeployed supports attack, defense, max health, speed, pierce, and shield changes. Use WhenHit or AfterAttack for healing, stun, and immunity.")]
+    public PassiveAction action;
+    [Min(0)] public int amount;
+    [Tooltip("0 means unlimited. Use this to cap effects such as SSD attack stacks.")]
+    [Min(0)] public int maxActivations;
 }
 
 [CreateAssetMenu(fileName = "NewCard", menuName = "Card Game/Card Data")]
@@ -48,8 +79,16 @@ public class CardData : ScriptableObject
     [Min(0)] public int pierce;
 
     [Header("Component Passive")]
-    public ComponentPassive componentPassive;
+    [Tooltip("Custom passive title shown in the card info panel.")]
+    public string passiveName;
+    [Tooltip("Custom passive description shown in the card info panel. Leave blank to describe the configured rules.")]
     [TextArea] public string passiveDescription;
+    [Tooltip("Add a rule for each part of this passive. Rules determine both its behavior and its default info text.")]
+    public List<PassiveEffectData> passiveEffects = new List<PassiveEffectData>();
+    [Tooltip("Cards with the same group share the source limit, such as 'gpu'. Leave blank for no source limit.")]
+    public string passiveStackGroup;
+    [Tooltip("Maximum deployed passive sources in this group. 0 means unlimited.")]
+    [Min(0)] public int passiveStackLimit;
 
     [Header("Support Ability")]
     public SupportEffect supportEffect;

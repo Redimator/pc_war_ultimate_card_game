@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6288d84bf373c4844b65c92194a0aa8a, type: 3}
+  m_Name: Router
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  cardName: Router
+  cardType: 0
+  attack: 3
+  defense: 3
+  health: 2
+  speed: 2
+  pierce: 0
+  passiveName: Wireless Network
+  passiveDescription: "Wireless Attack: \nEach attack inflicts 2 shield debuff on an opponent on the same lane, up to 10 times.\nReconnnection: \nAfter getting hit by an opponent, stuns the attacker by 1 round and heals the lowest health components by 3. Can only be used once. "
+  passiveEffects:
+  - trigger: 2
+    target: 2
+    action: 6
+    amount: 2
+    maxActivations: 10
+  - trigger: 1
+    target: 3
+    action: 8
+    amount: 1
+    maxActivations: 1
+  - trigger: 1
+    target: 4
+    action: 7
+    amount: 3
+    maxActivations: 1
+  passiveStackGroup: 
+  passiveStackLimit: 0
+  supportEffect: 0
+  supportAmount: 3
+  description: 

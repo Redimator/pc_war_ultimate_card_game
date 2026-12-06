@@ -18,8 +18,12 @@ MonoBehaviour:
   defense: 0
   health: 1
   speed: 0
-  componentPassive: 0
+  pierce: 0
+  passiveName: 
   passiveDescription: 
+  passiveEffects: []
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 7
   supportAmount: 6
-  description: Add 6 shield to a friendly component. Shield absorbs damage before health.
+  description: Add 6 shield to a component.

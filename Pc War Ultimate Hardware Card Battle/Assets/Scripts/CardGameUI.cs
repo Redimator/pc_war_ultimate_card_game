@@ -514,10 +514,16 @@ public class CardGameUI : MonoBehaviour
     {
         string supportHistory = BuildSupportHistory(display);
         string passiveGains = BuildPassiveGains(display);
+        string passiveName = GetPassiveName(display.Data);
         string passive = GetPassiveDescription(display.Data);
-        string passiveSection = string.IsNullOrEmpty(passive)
+        string passiveHeading = string.IsNullOrWhiteSpace(passiveName)
+            ? "PASSIVE"
+            : ColorText($"PASSIVE: {passiveName}", "#8FE6A8");
+        string passiveSection = string.IsNullOrEmpty(passiveName) &&
+                                string.IsNullOrEmpty(passive)
             ? string.Empty
-            : $"PASSIVE: {passive}\n\n";
+            : passiveHeading +
+              (string.IsNullOrEmpty(passive) ? "\n\n" : $"\n{passive}\n\n");
         string effects = supportHistory + passiveGains + passiveSection;
 
         return string.IsNullOrWhiteSpace(effects)
@@ -623,25 +629,93 @@ public class CardGameUI : MonoBehaviour
     // Ability descriptions
     // ======================================================================
 
+    private static string GetPassiveName(CardData data)
+    {
+        if (!string.IsNullOrWhiteSpace(data.passiveName))
+            return data.passiveName.Trim();
+
+        if (data.passiveEffects != null && data.passiveEffects.Count > 0)
+            return "Component Passive";
+
+        return data.pierce > 0 ? "Piercing Strike" : string.Empty;
+    }
+
     private static string GetPassiveDescription(CardData data)
     {
         if (!string.IsNullOrWhiteSpace(data.passiveDescription))
             return data.passiveDescription;
 
-        return data.componentPassive switch
+        if (data.passiveEffects != null && data.passiveEffects.Count > 0)
         {
-            ComponentPassive.RamFirewall => "Reduce incoming damage by 2.",
-            ComponentPassive.CpuTurbo => "Gain 2 attack during combat.",
-            ComponentPassive.GpuOverdrive => "Deal 2 extra damage on direct motherboard attacks.",
-            ComponentPassive.CpuPierce => $"Pierce {data.pierce}: ignore that much of the target's defense.",
-            ComponentPassive.GpuTeamBoost => "While this GPU is deployed, friendly deployed components gain 6 attack. This GPU also gains 3 Pierce and 2 speed. Only one GPU bonus applies at a time.",
-            ComponentPassive.PsuPower => "While a PSU is deployed, friendly deployed components gain 6 maximum health and 5 shield. Only one PSU bonus applies at a time.",
-            ComponentPassive.RamSpeed => "While deployed, all friendly components gain 4 speed.",
-            ComponentPassive.NetworkCard => "When hit by an attack, stun the attacker for 1 round and heal the lowest-health friendly component by 2.",
-            ComponentPassive.Hdd => "While deployed, gain 5 maximum health and 12 shield, and remove 5 shield from the opposing component in this lane. The first attack hit grants immunity for the next round.",
-            ComponentPassive.Ssd => "While deployed, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.",
-            _ => string.Empty
+            List<string> ruleDescriptions = new List<string>();
+            foreach (PassiveEffectData effect in data.passiveEffects)
+            {
+                if (effect != null && effect.amount > 0)
+                    ruleDescriptions.Add(DescribePassiveEffect(effect));
+            }
+
+            if (ruleDescriptions.Count > 0)
+            {
+                string description = string.Join("\n", ruleDescriptions);
+                if (data.passiveStackLimit > 0 &&
+                    !string.IsNullOrWhiteSpace(data.passiveStackGroup))
+                {
+                    string sourceWord =
+                        data.passiveStackLimit == 1 ? "card" : "cards";
+                    description +=
+                        $"\nOnly {data.passiveStackLimit} {sourceWord} with this passive can be active at once.";
+                }
+
+                return description;
+            }
+        }
+
+        return data.pierce > 0
+            ? $"Pierce {data.pierce}: ignore up to this much of the target's defense when attacking."
+            : string.Empty;
+    }
+
+    private static string DescribePassiveEffect(PassiveEffectData effect)
+    {
+        string trigger = effect.trigger switch
+        {
+            PassiveTrigger.WhileDeployed => "While deployed",
+            PassiveTrigger.WhenHit => "When hit",
+            PassiveTrigger.AfterAttack => "After attacking",
+            _ => "When active"
         };
+
+        string target = effect.target switch
+        {
+            PassiveTarget.Self => "this component",
+            PassiveTarget.FriendlyTeam => "all friendly components",
+            PassiveTarget.SameLaneOpponent => "the opposing component in this lane",
+            PassiveTarget.Opponent => "the opposing component",
+            PassiveTarget.LowestHealthFriendly => "the lowest-health friendly component",
+            _ => "the target"
+        };
+
+        string action = effect.action switch
+        {
+            PassiveAction.AddAttack => $"grant {effect.amount} attack to {target}",
+            PassiveAction.AddDefense => $"grant {effect.amount} defense to {target}",
+            PassiveAction.AddMaxHealth => $"grant {effect.amount} maximum health to {target}",
+            PassiveAction.AddSpeed => $"grant {effect.amount} speed to {target}",
+            PassiveAction.AddPierce => $"grant {effect.amount} pierce to {target}",
+            PassiveAction.AddShield => $"grant {effect.amount} shield to {target}",
+            PassiveAction.ReduceShield => $"remove {effect.amount} shield from {target}",
+            PassiveAction.Heal => $"restore {effect.amount} health to {target}",
+            PassiveAction.Stun => $"stun {target} for {effect.amount} round(s)",
+            PassiveAction.GrantImmunity => $"grant {target} immunity for {effect.amount} round(s)",
+            _ => "be affected"
+        };
+
+        string rule = $"{trigger}, {action}.";
+
+        if (effect.maxActivations > 0)
+            rule += $" Up to {effect.maxActivations} time(s).";
+
+        return rule;
     }
 
     private static string DescribeSupport(CardData data)

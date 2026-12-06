@@ -1,11 +1,13 @@
-# PC War Card Game — Entity Relationship Diagram
+# PC War Card Game: Entity Relationship Diagram
 
-This is a **conceptual gameplay ERD** for the current Unity prototype. It shows how card definitions, spawned card instances, slots, sides, and effects relate. The game is not backed by a relational database: side/zone/slot groupings below are represented by scene objects and `Transform` references, while match and card state is held in Unity components at runtime.
+This ERD describes the current Unity prototype. It is conceptual: the game has no relational database. Most relationships are represented by Unity `GameObject`s, `Transform` slot hierarchies, `ScriptableObject` card definitions, and runtime components.
+
+## Entity relationship diagram
 
 ```mermaid
 erDiagram
-    BATTLE_TURN_MANAGER ||--|{ PLAYER_SIDE : manages_two_sides
-    PLAYER_SIDE ||--|| MOTHERBOARD : has_health_pool
+    BATTLE_TURN_MANAGER ||--|{ PLAYER_SIDE : manages
+    PLAYER_SIDE ||--|| MOTHERBOARD : owns
     PLAYER_SIDE ||--|| CARD_SPAWNER : draws_with
     PLAYER_SIDE ||--|| BATTLE_ROW : fields
     CARD_SPAWNER }o--o{ CARD_DATA : draws_from_pool
@@ -14,28 +16,35 @@ erDiagram
     HAND_SLOT o|--o| CARD_INSTANCE : holds
     BATTLE_SLOT o|--o| CARD_INSTANCE : holds
     CARD_DATA ||--o{ CARD_INSTANCE : defines
-    CARD_INSTANCE ||--|| CARD_DISPLAY : has_runtime_stats
-    CARD_INSTANCE ||--|| DRAGGABLE_CARD : has_input
+    CARD_INSTANCE ||--|| CARD_DISPLAY : tracks_runtime_state
+    CARD_INSTANCE ||--|| DRAGGABLE_CARD : receives_input
+    BATTLE_TURN_MANAGER ||--o{ SUPPORT_ACTION : resolves
+    CARD_INSTANCE ||--o{ SUPPORT_ACTION : is_support_source
+    CARD_INSTANCE ||--o{ SUPPORT_ACTION : is_target_component
     OPPONENT_AI ||--|| PLAYER_SIDE : controls_opponent
-    SUPPORT_USE ||--|| CARD_INSTANCE : source_support_card
-    SUPPORT_USE ||--|| CARD_INSTANCE : target_component
-    SUPPORT_USE }o--|| BATTLE_TURN_MANAGER : resolved_by
+    CARD_INSTANCE ||--o{ DEPLOYMENT_AURA : provides_when_deployed
+    DEPLOYMENT_AURA }o--o{ CARD_INSTANCE : changes_card_stats
 
     BATTLE_TURN_MANAGER {
         int player_motherboard_health
         int opponent_motherboard_health
+        int component_plays_per_turn
+        int support_plays_per_turn
+        int cards_drawn_per_turn
+        int rerolls_remaining
+        int max_rerolls
+        int motherboard_loss_penalty
         boolean is_player_turn
         boolean is_game_over
-        int rerolls_remaining
     }
 
     PLAYER_SIDE {
-        side_type player_or_opponent
+        string side
     }
 
     MOTHERBOARD {
         int current_health
-        int maximum_health
+        int starting_health
     }
 
     CARD_SPAWNER {
@@ -45,17 +54,16 @@ erDiagram
     }
 
     BATTLE_ROW {
-        string row_name
         Transform lanes
     }
 
     HAND_SLOT {
-        boolean is_occupied
+        boolean occupied
     }
 
     BATTLE_SLOT {
         int lane_index
-        boolean is_occupied
+        boolean occupied
     }
 
     CARD_DATA {
@@ -73,57 +81,79 @@ erDiagram
     }
 
     CARD_INSTANCE {
-        string runtime_object_id
         string card_data_reference
-    }
-
-    CARD_DISPLAY {
         int current_attack
         int current_defense
         int current_health
         int current_max_health
         int current_speed
-        int current_shield
         int current_pierce
+        int current_shield
         int stun_rounds
         int immunity_rounds
         int ssd_attack_stacks
+        string support_cards_used
+        int passive_stat_gains
+    }
+
+    CARD_DISPLAY {
+        int combat_stats_and_status
+        int support_and_passive_gain_summary
     }
 
     DRAGGABLE_CARD {
         Transform current_slot
+        Transform previous_slot
     }
 
     OPPONENT_AI {
-        enum difficulty
+        enum difficulty_easy_normal_hard_insane
         float decision_delay
+        float easy_support_chance
+        float easy_randomness
+        float kill_bonus
+        float death_penalty
+        float block_weight
+        float direct_attack_weight
     }
 
-    SUPPORT_USE {
+    SUPPORT_ACTION {
         enum support_effect
         int amount
         string support_card_name
     }
+
+    DEPLOYMENT_AURA {
+        enum passive_source
+        int attack_bonus
+        int defense_bonus
+        int max_health_bonus
+        int speed_bonus
+        int pierce_bonus
+        int shield_bonus
+    }
 ```
 
-## How to read it
+### Reading the ERD
 
-- `CARD_DATA` is the reusable ScriptableObject asset. It defines a component or support card; a component uses `component_passive`, while a support uses `support_effect` and `support_amount`.
-- `CARD_INSTANCE` is one spawned card GameObject. Its `CardDisplay` holds changing battle stats and status counters; its `DraggableCard` handles movement and clicks.
-- A hand slot or battle slot can contain zero or one card. Battle slots are grouped into a side's battle row and matched by lane index for combat.
-- `SUPPORT_USE` represents the action of applying a support card to a component. This is a conceptual relationship: the prototype resolves it immediately in `BattleTurnManager` and does not save a separate support-use record.
-- Passives and support effects are enum values on `CardData`, not separate database tables. `BattleTurnManager` resolves turns, combat, motherboard damage, support use, and active deployment bonuses; `OpponentAI` chooses actions for the opponent.
+- `CARD_DATA` is the reusable card asset. Each dealt card is a `CARD_INSTANCE` that points back to its definition.
+- `CARD_DISPLAY` stores changing combat values and status durations. It also tracks summaries of support-card use and passive stat gains for the info panel. These are runtime values, not saved match history.
+- `DRAGGABLE_CARD` handles clicking and moving a card between its hand and battle slot. Each hand or battle slot holds at most one card.
+- A `SUPPORT_ACTION` is a conceptual event: the turn manager applies a support card to a component immediately, then removes the used support card. The game does not keep a separate action record.
+- A `DEPLOYMENT_AURA` is also conceptual. `BattleTurnManager` recalculates these bonuses when components enter or leave the row, so the effects can be removed when their source leaves. GPU and PSU team bonuses are limited to one source; RAM speed bonuses apply while a RAM is deployed. HDD and SSD also have deployment effects.
+- Passive types and support effects are enum values on `CARD_DATA`, not separate saved tables. CPU Pierce reduces the target's defense by the attacker's Pierce stat. A deployed GPU grants friendly components 6 attack and gives itself 3 Pierce and 2 speed (only one GPU aura applies); a PSU grants 6 max health and 5 shield to friendly components (only one PSU aura applies); RAM grants 4 speed. HDD gains 5 max health and 12 shield, removes 5 shield from the opposing component in its lane, and gets one immunity trigger after being hit. Network Card stuns its attacker and heals the lowest-health friendly component by 2 when hit. SSD gains 5 attack and 10 speed while deployed, then gains 2 attack after each resolved attack, up to 10 stacks.
+- `OPPONENT_AI` has four difficulty levels: Easy, Normal, Hard, and Insane. Higher modes compare more cards and support targets and use more combat information when scoring moves.
 
-## Where the diagram maps in Unity
+## Unity references
 
-| Diagram item | Current Unity implementation |
+| Diagram item | Unity implementation |
 | --- | --- |
 | Card definition | `CardData` ScriptableObject (`Assets/Scripts/CardData.cs`, `Assets/Data/*.asset`) |
-| Runtime card and current stats | Spawned card GameObject with `CardDisplay` and `DraggableCard` |
-| Hand and battle slots | Scene `Transform` hierarchies with `CardSlot` components |
-| Deck pool and draw | `PlayerCardSpawner` (`availableCards`, `remainingCards`, `cardSlots`) |
-| Player/opponent health and turn state | `BattleTurnManager` fields; shown through `CardGameUI` |
-| Opponent actions | `OpponentAI` (`opponentHand`, `opponentSlots`, difficulty settings) |
-| Support resolution | `BattleTurnManager.UseSupportCard` and `CardDisplay.ApplySupport` |
+| Card state, support history, and status effects | `CardDisplay` (`Assets/Scripts/CardDisplay.cs`) |
+| Hand/battle slots and drag behavior | Scene `Transform` hierarchy, `CardSlot`, and `DraggableCard` |
+| Draw pool and rerolls | `PlayerCardSpawner` (`Assets/Scripts/PlayerCardSpawner.cs`) |
+| Turn flow, support, passives, combat, health, and rewards | `BattleTurnManager` (`Assets/Scripts/BattleTurnManager.cs`) |
+| Opponent choices and difficulty | `OpponentAI` (`Assets/Scripts/OpponentAI.cs`) |
+| Info panel, tutorial, notices, and reroll display | `CardGameUI` (`Assets/Scripts/CardGameUI.cs`) |
 
-The diagram groups each side's motherboard health under `MOTHERBOARD` to make the game rules clear. In the current code, those two health pools are fields on `BattleTurnManager`; `MoboHealth` is currently an empty placeholder component.
+Motherboard health currently lives in `BattleTurnManager`; `MoboHealth` is an empty placeholder component. `MainGame` sets 100 starting motherboard health, 10 component plays and 10 support plays per player turn, one card drawn per round, and three reroll charges maximum. These are editable scene settings rather than fixed ERD rules.

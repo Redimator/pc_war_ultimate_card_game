@@ -19,8 +19,11 @@ MonoBehaviour:
   health: 1
   speed: 0
   pierce: 0
-  componentPassive: 0
+  passiveName: 
   passiveDescription: 
+  passiveEffects: []
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 1
   supportAmount: 5
-  description: Repairs 5 health on a friendly component.
+  description: Repairs 5 health on component.

@@ -48,6 +48,18 @@ public class CardSlot : MonoBehaviour, IDropHandler
                 if (targetComponent == null || droppedData.supportEffect == SupportEffect.Stun)
                     return;
 
+                // A healing-only support has no effect on a component at full health.
+                // Leave parentAfterDrag untouched so the card returns to the hand.
+                if (droppedData.supportEffect == SupportEffect.Heal)
+                {
+                    CardDisplay targetDisplay = targetComponent
+                        .GetComponentInChildren<CardDisplay>(true);
+
+                    if (targetDisplay == null ||
+                        targetDisplay.CurrentHealth >= targetDisplay.CurrentMaxHealth)
+                        return;
+                }
+
                 card.parentAfterDrag = transform;
                 return;
             }

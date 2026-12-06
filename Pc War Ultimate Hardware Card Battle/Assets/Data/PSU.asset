@@ -19,8 +19,26 @@ MonoBehaviour:
   health: 14
   speed: 1
   pierce: 0
-  componentPassive: 6
-  passiveDescription: While a PSU is deployed, friendly deployed components gain 6 maximum health and 5 shield. Only one PSU bonus applies at a time.
+  passiveName: Platinum Voltage PSU
+  passiveDescription: "Platinum 80: \nBuff all components health by 6; does not stack.\n850W Support:\nProvide 5 shield for all components; does not stack. "
+  passiveEffects:
+  - trigger: 0
+    target: 1
+    action: 2
+    amount: 6
+    maxActivations: 1
+  - trigger: 0
+    target: 1
+    action: 5
+    amount: 5
+    maxActivations: 0
+  - trigger: 0
+    target: 1
+    action: 7
+    amount: 6
+    maxActivations: 1
+  passiveStackGroup: psu
+  passiveStackLimit: 1
   supportEffect: 0
   supportAmount: 3
   description: 

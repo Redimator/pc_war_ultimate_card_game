@@ -19,8 +19,26 @@ MonoBehaviour:
   health: 7
   speed: 2
   pierce: 0
-  componentPassive: 10
-  passiveDescription: While deployed, gain 5 attack and 10 speed. Each attack adds 2 attack, up to 10 stacks.
+  passiveName: SSD Overclock
+  passiveDescription: "High Write Speed: \nIncreases its own attack by 5 and speed by 10.\nFull Write Access: \nEach attacks on opponent provides 2 attacks up to ten times."
+  passiveEffects:
+  - trigger: 0
+    target: 0
+    action: 0
+    amount: 5
+    maxActivations: 0
+  - trigger: 0
+    target: 0
+    action: 3
+    amount: 10
+    maxActivations: 0
+  - trigger: 2
+    target: 0
+    action: 0
+    amount: 2
+    maxActivations: 10
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 0
   supportAmount: 3
   description: 

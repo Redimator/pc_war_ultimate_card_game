@@ -78,13 +78,26 @@ public class BattleTurnManager : MonoBehaviour
 
     [SerializeField, Min(0f)] private float turnChangeDelay = 0.55f;
 
+    [Header("Combat Presentation")]
+    [Tooltip("When enabled, combat pauses after each lane so attacks and damage are easier to follow. Turn off for the original fast resolution.")]
+    [SerializeField] private bool animateLaneByLaneCombat = true;
+    [Tooltip("How long to show attack and damage feedback before continuing the lane.")]
+    [SerializeField, Min(0f)] private float attackDisplayDelay = 0.85f;
+    [Tooltip("How long an attacking card takes to lunge toward its opponent.")]
+    [SerializeField, Min(0f)] private float attackLungeDuration = 0.2f;
+    [Tooltip("How long the defending card reacts to a hit.")]
+    [SerializeField, Min(0f)] private float hitReactionDuration = 0.18f;
+    [Tooltip("Pause between resolving one lane and moving to the next.")]
+    [SerializeField, Min(0f)] private float laneTransitionDelay = 0.45f;
+
     public static BattleTurnManager Instance { get; private set; }
 
     public bool IsPlayerTurn { get; private set; } = true;
     public bool IsGameOver { get; private set; }
 
     public bool CanPlayerAct =>
-        IsPlayerTurn && !waitingForOpponent && !IsGameOver;
+        IsPlayerTurn && !waitingForOpponent &&
+        !waitingForOpeningDeal && !IsGameOver;
 
     public int PlayerMotherboardHealth { get; private set; }
     public int OpponentMotherboardHealth { get; private set; }
@@ -104,6 +117,7 @@ public class BattleTurnManager : MonoBehaviour
     private int playerSupportPlays;
     private int rerollsRemaining;
     private bool waitingForOpponent;
+    private bool waitingForOpeningDeal;
 
     private bool HasComponentPlaysLeft =>
         playerComponentPlays < componentPlaysPerTurn;
@@ -177,6 +191,7 @@ public class BattleTurnManager : MonoBehaviour
         rerollsRemaining = MaximumRerolls;
         PlayerMotherboardHealth = startingMotherboardHealth;
         OpponentMotherboardHealth = startingMotherboardHealth;
+        waitingForOpeningDeal = true;
     }
 
     private void InitializeSceneUI()
@@ -193,9 +208,28 @@ public class BattleTurnManager : MonoBehaviour
 
         gameUI.Initialize(this);
         UpdateMotherboardHealthUI();
-        gameUI.SetCanEndTurn(true);
+        gameUI.SetCanEndTurn(false);
+        RefreshRerollUI();
+        StartCoroutine(ShowPlayerTurnNoticeAfterOpeningDeal());
+    }
+
+    private IEnumerator ShowPlayerTurnNoticeAfterOpeningDeal()
+    {
+        while (IsOpeningDealPending(playerSpawner) ||
+               IsOpeningDealPending(opponentSpawner))
+        {
+            yield return null;
+        }
+
+        waitingForOpeningDeal = false;
+        gameUI?.SetCanEndTurn(CanPlayerAct);
         RefreshRerollUI();
         ShowPlayerTurnNotice();
+    }
+
+    private static bool IsOpeningDealPending(PlayerCardSpawner spawner)
+    {
+        return spawner != null && !spawner.IsInitialDealComplete;
     }
 
     // ======================================================================
@@ -360,75 +394,165 @@ public class BattleTurnManager : MonoBehaviour
         Transform enemyRow,
         Dictionary<CardDisplay, DeploymentBonuses> desired)
     {
-        CardDisplay activeGpu = null;
-        CardDisplay activePsu = null;
-        bool hasRam = false;
+        List<CardDisplay> activeSources = GetActivePassiveSources(team);
 
-        foreach (CardDisplay card in team)
+        foreach (CardDisplay source in activeSources)
         {
-            if (card.Data == null)
+            CardData data = source.Data;
+            if (data.passiveEffects == null)
                 continue;
 
-            switch (card.Data.componentPassive)
+            foreach (PassiveEffectData effect in data.passiveEffects)
             {
-                case ComponentPassive.GpuTeamBoost:
-                    if (activeGpu == null)
-                        activeGpu = card;
-                    break;
-                case ComponentPassive.PsuPower:
-                    if (activePsu == null)
-                        activePsu = card;
-                    break;
-                case ComponentPassive.RamSpeed:
-                    hasRam = true;
-                    break;
+                if (effect == null ||
+                    effect.trigger != PassiveTrigger.WhileDeployed ||
+                    effect.amount <= 0)
+                    continue;
+
+                switch (effect.target)
+                {
+                    case PassiveTarget.Self:
+                        AddPassiveAura(desired, source, effect);
+                        break;
+
+                    case PassiveTarget.FriendlyTeam:
+                        foreach (CardDisplay ally in team)
+                            AddPassiveAura(desired, ally, effect);
+                        break;
+
+                    case PassiveTarget.SameLaneOpponent:
+                    case PassiveTarget.Opponent:
+                        AddSameLanePassiveAura(
+                            desired, source, enemyRow, effect);
+                        break;
+
+                    case PassiveTarget.LowestHealthFriendly:
+                        CardDisplay lowestHealthAlly =
+                            FindLowestHealthComponent(team);
+                        AddPassiveAura(desired, lowestHealthAlly, effect);
+                        break;
+                }
             }
         }
+    }
+
+    private static List<CardDisplay> GetActivePassiveSources(
+        List<CardDisplay> team)
+    {
+        var activeSources = new List<CardDisplay>();
+        var groupCounts = new Dictionary<string, int>();
 
         foreach (CardDisplay card in team)
         {
-            DeploymentBonuses bonuses = desired[card];
+            if (card.Data == null || card.Data.passiveEffects == null)
+                continue;
 
-            if (activeGpu != null)
+            bool hasDeploymentEffect = false;
+            foreach (PassiveEffectData effect in card.Data.passiveEffects)
             {
-                bonuses.Add(attack: 6);
-                if (card == activeGpu)
-                    bonuses.Add(speed: 2, pierce: 3);
+                if (effect != null &&
+                    effect.trigger == PassiveTrigger.WhileDeployed &&
+                    effect.amount > 0)
+                {
+                    hasDeploymentEffect = true;
+                    break;
+                }
             }
 
-            if (activePsu != null)
-                bonuses.Add(maxHealth: 6, shield: 5);
+            if (!hasDeploymentEffect)
+                continue;
 
-            if (hasRam)
-                bonuses.Add(speed: 4);
-
-            switch (card.Data.componentPassive)
+            string group = card.Data.passiveStackGroup?.Trim().ToLowerInvariant();
+            int limit = card.Data.passiveStackLimit;
+            if (string.IsNullOrEmpty(group) || limit <= 0)
             {
-                case ComponentPassive.Hdd:
-                    bonuses.Add(maxHealth: 5, shield: 12);
-                    int lane = GetLaneIndex(card);
-                    if (enemyRow != null && lane >= 0 && lane < enemyRow.childCount)
-                    {
-                        DraggableCard opposingDraggable =
-                            FindComponentCard(enemyRow.GetChild(lane));
-                        CardDisplay opposingCard =
-                            GetCardDisplay(opposingDraggable);
-                        if (opposingCard != null)
-                        {
-                            DeploymentBonuses enemyBonuses = desired[opposingCard];
-                            enemyBonuses.Add(shield: -5);
-                            desired[opposingCard] = enemyBonuses;
-                        }
-                    }
-                    break;
-
-                case ComponentPassive.Ssd:
-                    bonuses.Add(attack: 5, speed: 10);
-                    break;
+                activeSources.Add(card);
+                continue;
             }
 
-            desired[card] = bonuses;
+            groupCounts.TryGetValue(group, out int currentCount);
+            if (currentCount >= limit)
+                continue;
+
+            groupCounts[group] = currentCount + 1;
+            activeSources.Add(card);
         }
+
+        return activeSources;
+    }
+
+    private static CardDisplay FindLowestHealthComponent(
+        List<CardDisplay> team)
+    {
+        CardDisplay lowest = null;
+        foreach (CardDisplay card in team)
+        {
+            if (card == null || card.CurrentHealth <= 0)
+                continue;
+
+            if (lowest == null || card.CurrentHealth < lowest.CurrentHealth)
+                lowest = card;
+        }
+
+        return lowest;
+    }
+
+    private static void AddPassiveAura(
+        Dictionary<CardDisplay, DeploymentBonuses> desired,
+        CardDisplay recipient,
+        PassiveEffectData effect)
+    {
+        if (recipient == null || !desired.TryGetValue(recipient, out DeploymentBonuses bonuses))
+            return;
+
+        switch (effect.action)
+        {
+            case PassiveAction.AddAttack:
+                bonuses.Add(attack: effect.amount);
+                break;
+            case PassiveAction.AddDefense:
+                bonuses.Add(defense: effect.amount);
+                break;
+            case PassiveAction.AddMaxHealth:
+                bonuses.Add(maxHealth: effect.amount);
+                break;
+            case PassiveAction.AddSpeed:
+                bonuses.Add(speed: effect.amount);
+                break;
+            case PassiveAction.AddPierce:
+                bonuses.Add(pierce: effect.amount);
+                break;
+            case PassiveAction.AddShield:
+                bonuses.Add(shield: effect.amount);
+                break;
+            case PassiveAction.ReduceShield:
+                bonuses.Add(shield: -effect.amount);
+                break;
+        }
+
+        desired[recipient] = bonuses;
+    }
+
+    private void AddSameLanePassiveAura(
+        Dictionary<CardDisplay, DeploymentBonuses> desired,
+        CardDisplay source,
+        Transform enemyRow,
+        PassiveEffectData effect)
+    {
+        if (enemyRow == null)
+            return;
+
+        int lane = GetLaneIndex(source);
+        if (lane < 0 || lane >= enemyRow.childCount)
+            return;
+
+        DraggableCard opposingDraggable =
+            FindComponentCard(enemyRow.GetChild(lane));
+        CardDisplay opposingCard = GetCardDisplay(opposingDraggable);
+        if (opposingCard == null)
+            return;
+
+        AddPassiveAura(desired, opposingCard, effect);
     }
 
     private int GetLaneIndex(CardDisplay display)
@@ -507,6 +631,21 @@ public class BattleTurnManager : MonoBehaviour
 
         if (!IsCardOnExpectedSide(targetCard, targetIsPlayer))
             return false;
+
+        // Healing support cards are wasted on components already at full health.
+        if (supportData.supportEffect == SupportEffect.Heal &&
+            target.CurrentHealth >= target.CurrentMaxHealth)
+        {
+            if (playerPlayedCard)
+            {
+                gameUI?.ShowNotice(
+                    "THAT COMPONENT IS ALREADY AT FULL HEALTH",
+                    Color.white,
+                    ShortNoticeDuration);
+            }
+
+            return false;
+        }
 
         target.ApplySupport(
             supportData.supportEffect,
@@ -608,7 +747,7 @@ public class BattleTurnManager : MonoBehaviour
         RefreshRerollUI();
 
         gameUI?.ShowNotice(
-            $"HAND REROLLED  •  {rerollsRemaining} LEFT",
+            $"NEW CARD DRAWN  •  {rerollsRemaining} LEFT",
             RerollColor,
             ShortNoticeDuration);
     }
@@ -634,7 +773,7 @@ public class BattleTurnManager : MonoBehaviour
 
         RefreshDeploymentPassives();
 
-        ResolveCombatRound();
+        yield return ResolveCombatRound();
         UpdateMotherboardHealthUI();
         CheckForGameOver();
 
@@ -696,10 +835,10 @@ public class BattleTurnManager : MonoBehaviour
     // Combat
     // ======================================================================
 
-    private void ResolveCombatRound()
+    private IEnumerator ResolveCombatRound()
     {
         if (playerBattleSlot == null || opponentBattleSlot == null)
-            return;
+            yield break;
 
         int laneCount = Mathf.Min(
             playerBattleSlot.childCount,
@@ -707,13 +846,287 @@ public class BattleTurnManager : MonoBehaviour
 
         for (int i = 0; i < laneCount; i++)
         {
-            ResolveLane(
-                playerBattleSlot.GetChild(i),
-                opponentBattleSlot.GetChild(i));
+            Transform playerLane = playerBattleSlot.GetChild(i);
+            Transform opponentLane = opponentBattleSlot.GetChild(i);
+
+            if (animateLaneByLaneCombat)
+                yield return ResolveLaneWithAnimation(playerLane, opponentLane);
+            else
+                ResolveLane(playerLane, opponentLane);
+
+            if (animateLaneByLaneCombat)
+            {
+                UpdateMotherboardHealthUI();
+
+                if (i < laneCount - 1 && laneTransitionDelay > 0f)
+                    yield return new WaitForSeconds(laneTransitionDelay);
+            }
         }
 
         RefreshDeploymentPassives();
         RefreshRerollUI();
+    }
+
+    private IEnumerator ResolveLaneWithAnimation(
+        Transform playerLane,
+        Transform opponentLane)
+    {
+        DraggableCard playerCard = FindComponentCard(playerLane);
+        DraggableCard opponentCard = FindComponentCard(opponentLane);
+        CardDisplay player = GetCardDisplay(playerCard);
+        CardDisplay opponent = GetCardDisplay(opponentCard);
+
+        if (player != null && opponent != null)
+        {
+            yield return ResolveComponentFightWithAnimation(player, opponent);
+            ApplyDuelResults(playerCard, opponentCard, player, opponent);
+
+            if (player != null)
+                player.EndCombatRound();
+            if (opponent != null)
+                opponent.EndCombatRound();
+        }
+        else if (player != null)
+        {
+            bool attacked = !player.IsStunned;
+            ResolveUnopposedCard(player, false);
+            if (attacked)
+                yield return WaitForAttackDisplay();
+        }
+        else if (opponent != null)
+        {
+            bool attacked = !opponent.IsStunned;
+            ResolveUnopposedCard(opponent, true);
+            if (attacked)
+                yield return WaitForAttackDisplay();
+        }
+    }
+
+    private IEnumerator ResolveComponentFightWithAnimation(
+        CardDisplay player,
+        CardDisplay opponent)
+    {
+        // Calculate both strikes up front, matching the fast combat rules.
+        int playerDamage = CalculateDamage(
+            GetCombatAttack(player),
+            opponent.GetEffectiveDefenseAgainst(player));
+        int opponentDamage = CalculateDamage(
+            GetCombatAttack(opponent),
+            player.GetEffectiveDefenseAgainst(opponent));
+        List<CardDisplay> playerTeam = GetDeployedDisplays(playerBattleSlot);
+        List<CardDisplay> opponentTeam = GetDeployedDisplays(opponentBattleSlot);
+
+        if (player.CurrentSpeed == opponent.CurrentSpeed)
+        {
+            if (CanStrike(player))
+            {
+                yield return AnimateCardStrike(player, opponent, () =>
+                    TryStrike(player, opponent, playerDamage, opponentTeam, playerTeam));
+                yield return WaitForAttackDisplay();
+            }
+
+            if (CanStrike(opponent))
+            {
+                yield return AnimateCardStrike(opponent, player, () =>
+                    TryStrike(opponent, player, opponentDamage, playerTeam, opponentTeam));
+                yield return WaitForAttackDisplay();
+            }
+
+            yield break;
+        }
+
+        bool playerIsFaster = player.CurrentSpeed > opponent.CurrentSpeed;
+        CardDisplay first = playerIsFaster ? player : opponent;
+        CardDisplay second = playerIsFaster ? opponent : player;
+        int firstDamage = playerIsFaster ? playerDamage : opponentDamage;
+        int secondDamage = playerIsFaster ? opponentDamage : playerDamage;
+        List<CardDisplay> firstDefenderTeam = playerIsFaster ? opponentTeam : playerTeam;
+        List<CardDisplay> secondDefenderTeam = playerIsFaster ? playerTeam : opponentTeam;
+        List<CardDisplay> firstAttackerTeam = playerIsFaster ? playerTeam : opponentTeam;
+        List<CardDisplay> secondAttackerTeam = playerIsFaster ? opponentTeam : playerTeam;
+
+        bool firstAttacks = CanStrike(first);
+        if (firstAttacks)
+        {
+            yield return AnimateCardStrike(first, second, () =>
+                TryStrike(first, second, firstDamage, firstDefenderTeam, firstAttackerTeam));
+            yield return WaitForAttackDisplay();
+        }
+
+        // A slower component only retaliates if it survives, as before.
+        if (second.CurrentHealth > 0)
+        {
+            bool secondAttacks = CanStrike(second);
+            if (secondAttacks)
+            {
+                yield return AnimateCardStrike(second, first, () =>
+                    TryStrike(second, first, secondDamage, secondDefenderTeam, secondAttackerTeam));
+                yield return WaitForAttackDisplay();
+            }
+        }
+    }
+
+    private IEnumerator AnimateCardStrike(
+        CardDisplay attacker,
+        CardDisplay defender,
+        System.Action applyStrike)
+    {
+        Transform attackerRoot = GetCardRoot(attacker);
+        Transform defenderRoot = GetCardRoot(defender);
+
+        if (attackerRoot == null || defenderRoot == null)
+        {
+            applyStrike?.Invoke();
+            yield break;
+        }
+
+        CardHover[] attackerHover = attackerRoot.GetComponentsInChildren<CardHover>(true);
+        CardHover[] defenderHover = defenderRoot.GetComponentsInChildren<CardHover>(true);
+        SetHoverEnabled(attackerHover, false);
+        SetHoverEnabled(defenderHover, false);
+
+        Vector3 attackerStart = attackerRoot.position;
+        Vector3 defenderStart = defenderRoot.position;
+        Vector3 attackerScale = attackerRoot.localScale;
+        Quaternion attackerRotation = attackerRoot.localRotation;
+        Vector3 defenderScale = defenderRoot.localScale;
+        Vector3 direction = (defenderStart - attackerStart).normalized;
+        float cardWidth = attackerRoot is RectTransform attackerRect
+            ? attackerRect.rect.width * attackerRoot.lossyScale.x
+            : 1f;
+        Vector3 lungePosition = attackerStart + direction * cardWidth * 0.28f;
+        float turnDirection = direction.x >= 0f ? 1f : -1f;
+
+        yield return AnimateTransform(
+            attackerRoot,
+            attackerStart,
+            lungePosition,
+            attackerScale,
+            attackerScale * 1.08f,
+            attackerRotation,
+            attackerRotation * Quaternion.Euler(0f, 0f, -8f * turnDirection),
+            attackLungeDuration);
+
+        // Apply combat exactly when the moving card reaches its target.
+        applyStrike?.Invoke();
+
+        float reactionTime = Mathf.Max(0.01f, hitReactionDuration);
+        float elapsed = 0f;
+        float hitWidth = defenderRoot is RectTransform defenderRect
+            ? defenderRect.rect.width * defenderRoot.lossyScale.x
+            : cardWidth;
+
+        while (elapsed < reactionTime && defenderRoot != null)
+        {
+            elapsed += Time.deltaTime;
+            float progress = Mathf.Clamp01(elapsed / reactionTime);
+            float shake = Mathf.Sin(progress * Mathf.PI * 6f) * (1f - progress);
+            defenderRoot.position = defenderStart +
+                Vector3.right * shake * hitWidth * 0.035f;
+            defenderRoot.localScale = Vector3.Lerp(
+                defenderScale,
+                defenderScale * 1.07f,
+                Mathf.Sin(progress * Mathf.PI));
+            yield return null;
+        }
+
+        if (defenderRoot != null)
+        {
+            defenderRoot.position = defenderStart;
+            defenderRoot.localScale = defenderScale;
+        }
+
+        if (attackerRoot != null)
+        {
+            yield return AnimateTransform(
+                attackerRoot,
+                attackerRoot.position,
+                attackerStart,
+                attackerScale,
+                attackerScale,
+                attackerRotation,
+                attackerRotation,
+                attackLungeDuration * 0.75f);
+        }
+
+        SetHoverEnabled(attackerHover, true);
+        SetHoverEnabled(defenderHover, true);
+        attackerRoot.GetComponentInChildren<CardHover>(true)?.RefreshRestPosition();
+        defenderRoot.GetComponentInChildren<CardHover>(true)?.RefreshRestPosition();
+    }
+
+    private static Transform GetCardRoot(CardDisplay display)
+    {
+        if (display == null)
+            return null;
+
+        DraggableCard card = display.GetComponentInParent<DraggableCard>();
+        if (card == null)
+            card = display.GetComponentInChildren<DraggableCard>(true);
+
+        return card != null ? card.transform : display.transform;
+    }
+
+    private static void SetHoverEnabled(CardHover[] hoverComponents, bool enabled)
+    {
+        foreach (CardHover hover in hoverComponents)
+        {
+            if (hover != null)
+                hover.enabled = enabled;
+        }
+    }
+
+    private static IEnumerator AnimateTransform(
+        Transform target,
+        Vector3 fromPosition,
+        Vector3 toPosition,
+        Vector3 fromScale,
+        Vector3 toScale,
+        Quaternion fromRotation,
+        Quaternion toRotation,
+        float duration)
+    {
+        if (target == null)
+            yield break;
+
+        if (duration <= 0f)
+        {
+            target.position = toPosition;
+            target.localScale = toScale;
+            target.localRotation = toRotation;
+            yield break;
+        }
+
+        float elapsed = 0f;
+        while (elapsed < duration && target != null)
+        {
+            elapsed += Time.deltaTime;
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float eased = 1f - Mathf.Pow(1f - progress, 3f);
+            target.position = Vector3.LerpUnclamped(fromPosition, toPosition, eased);
+            target.localScale = Vector3.LerpUnclamped(fromScale, toScale, eased);
+            target.localRotation = Quaternion.SlerpUnclamped(
+                fromRotation, toRotation, eased);
+            yield return null;
+        }
+
+        if (target != null)
+        {
+            target.position = toPosition;
+            target.localScale = toScale;
+            target.localRotation = toRotation;
+        }
+    }
+
+    private static bool CanStrike(CardDisplay card)
+    {
+        return card != null && !card.IsStunned && card.CurrentHealth > 0;
+    }
+
+    private IEnumerator WaitForAttackDisplay()
+    {
+        if (attackDisplayDelay > 0f)
+            yield return new WaitForSeconds(attackDisplayDelay);
     }
 
     private void ResolveLane(
@@ -782,8 +1195,8 @@ public class BattleTurnManager : MonoBehaviour
 
         if (player.CurrentSpeed == opponent.CurrentSpeed)
         {
-            TryStrike(player, opponent, playerDamage, opponentTeam);
-            TryStrike(opponent, player, opponentDamage, playerTeam);
+            TryStrike(player, opponent, playerDamage, opponentTeam, playerTeam);
+            TryStrike(opponent, player, opponentDamage, playerTeam, opponentTeam);
             return;
         }
 
@@ -804,12 +1217,17 @@ public class BattleTurnManager : MonoBehaviour
 
         List<CardDisplay> secondDefenderTeam =
             playerIsFaster ? playerTeam : opponentTeam;
+        List<CardDisplay> firstAttackerTeam =
+            playerIsFaster ? playerTeam : opponentTeam;
+        List<CardDisplay> secondAttackerTeam =
+            playerIsFaster ? opponentTeam : playerTeam;
 
         TryStrike(
             first,
             second,
             firstDamage,
-            firstDefenderTeam);
+            firstDefenderTeam,
+            firstAttackerTeam);
 
         // The slower component retaliates only if it survives.
         if (second.CurrentHealth > 0)
@@ -818,7 +1236,8 @@ public class BattleTurnManager : MonoBehaviour
                 second,
                 first,
                 secondDamage,
-                secondDefenderTeam);
+                secondDefenderTeam,
+                secondAttackerTeam);
         }
     }
 
@@ -826,7 +1245,8 @@ public class BattleTurnManager : MonoBehaviour
         CardDisplay attacker,
         CardDisplay defender,
         int damage,
-        List<CardDisplay> defenderTeam)
+        List<CardDisplay> defenderTeam,
+        List<CardDisplay> attackerTeam)
     {
         if (attacker == null ||
             defender == null ||
@@ -840,16 +1260,7 @@ public class BattleTurnManager : MonoBehaviour
 
         defender.TakeDamage(damage, attacker, defenderTeam);
 
-        // Preserve the Network Card stun through the end-of-round update.
-        if (damage > 0 &&
-            defender.Data != null &&
-            defender.Data.componentPassive ==
-                ComponentPassive.NetworkCard)
-        {
-            attacker.StunForRounds(2);
-        }
-
-        attacker.RegisterResolvedAttack();
+        attacker.RegisterResolvedAttack(attackerTeam, defender);
     }
 
     private void ApplyDuelResults(
@@ -937,7 +1348,10 @@ public class BattleTurnManager : MonoBehaviour
         DamageMotherboard(
             damagePlayer,
             GetDirectDamage(attacker));
-        attacker.RegisterResolvedAttack();
+        List<CardDisplay> attackerTeam = damagePlayer
+            ? GetDeployedDisplays(opponentBattleSlot)
+            : GetDeployedDisplays(playerBattleSlot);
+        attacker.RegisterResolvedAttack(attackerTeam, null);
     }
 
     private void DamageMotherboard(bool damagePlayer, int damage)

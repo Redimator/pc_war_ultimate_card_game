@@ -19,8 +19,26 @@ MonoBehaviour:
   health: 10
   speed: 3
   pierce: 3
-  componentPassive: 5
-  passiveDescription: While this GPU is deployed, friendly deployed components gain 6 attack. This GPU also gains 3 Pierce and 2 speed. Only one GPU bonus applies at a time.
+  passiveName: GPU Booster
+  passiveDescription: "Graphical Power Support: \nIncreases all components attack by 6. cannot stack;\nSelf Activation: \nGains 2 pierce and 2 speed. "
+  passiveEffects:
+  - trigger: 0
+    target: 1
+    action: 0
+    amount: 6
+    maxActivations: 0
+  - trigger: 0
+    target: 0
+    action: 3
+    amount: 2
+    maxActivations: 0
+  - trigger: 0
+    target: 0
+    action: 4
+    amount: 2
+    maxActivations: 0
+  passiveStackGroup: gpu
+  passiveStackLimit: 1
   supportEffect: 0
   supportAmount: 3
   description: 

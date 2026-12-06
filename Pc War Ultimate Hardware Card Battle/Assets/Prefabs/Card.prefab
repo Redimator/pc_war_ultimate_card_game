@@ -515,8 +515,8 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4285071615
-  m_fontColor: {r: 1, g: 0, b: 0.41291928, a: 1}
+    rgba: 4294901950
+  m_fontColor: {r: 0.74382424, g: 0, b: 1, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
   m_fontColorGradient:
@@ -985,6 +985,27 @@ MonoBehaviour:
   immunityEyeIcon: {fileID: 6508652499765965283, guid: b4bfb5df0ff952b44a3dadcbf1e8aa7a, type: 3}
   immunityIconSize: {x: 54, y: 36}
   combinedStatusIconOffset: 16
+  showFloatingCombatText: 1
+  damageTextColor: {r: 1, g: 0.28, b: 0.32, a: 1}
+  healTextColor: {r: 0.34, g: 1, b: 0.55, a: 1}
+  shieldTextColor: {r: 0.2, g: 0.86, b: 1, a: 1}
+  stunTextColor: {r: 0.78, g: 0.48, b: 1, a: 1}
+  immunityTextColor: {r: 0.62, g: 0.96, b: 1, a: 1}
+  floatingTextFontSize: 20
+  floatingTextDuration: 0.9
+  floatingTextRise: 48
+  floatingTextStartHeight: 12
+  floatingTextSlotSpacing: 34
+  floatingTextStartScale: 0.6
+  floatingTextOvershootScale: 1.18
+  floatingTextPopDuration: 0.18
+  showSpeedBuffParticles: 1
+  speedBuffEffectColor: {r: 0.38, g: 1, b: 0.48, a: 1}
+  speedBuffParticleCount: 5
+  speedBuffParticleDuration: 0.85
+  speedBuffParticleRise: 78
+  speedBuffParticleFontSize: 34
+  speedBuffParticleSpread: 64
   nameText: {fileID: 8133058430848762601}
   attackText: {fileID: 3153326595634443273}
   defenseText: {fileID: 8726380230298372430}
@@ -1154,8 +1175,8 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4288741120
-  m_fontColor: {r: 0, g: 1, b: 0.6267565, a: 1}
+    rgba: 4285268223
+  m_fontColor: {r: 1, g: 0, b: 0.42182922, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
   m_fontColorGradient:

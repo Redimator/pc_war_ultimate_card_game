@@ -2293,6 +2293,9 @@ MonoBehaviour:
   maximumRerolls: 3
   motherboardPenaltyForLostComponent: 2
   turnChangeDelay: 0.55
+  animateLaneByLaneCombat: 1
+  attackDisplayDelay: 0.6
+  laneTransitionDelay: 0.45
 --- !u!114 &610847195
 MonoBehaviour:
   m_ObjectHideFlags: 0

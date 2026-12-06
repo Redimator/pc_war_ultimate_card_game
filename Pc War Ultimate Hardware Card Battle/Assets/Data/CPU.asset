@@ -18,9 +18,32 @@ MonoBehaviour:
   defense: 3
   health: 10
   speed: 2
-  pierce: 5
-  componentPassive: 4
-  passiveDescription: Pierce 5. Ignore up to 5 defense when attacking an enemy component.
+  pierce: 2
+  passiveName: Full-Powered CPU
+  passiveDescription: "Self Overclock: \nGains 5 attack and 3 speed. \nPierce Through: \nGains 3 pierce. Additionally, Gains 1 pierce for every attack it deals to an opponent, max 5 stacks. "
+  passiveEffects:
+  - trigger: 0
+    target: 0
+    action: 0
+    amount: 5
+    maxActivations: 0
+  - trigger: 0
+    target: 0
+    action: 3
+    amount: 3
+    maxActivations: 0
+  - trigger: 0
+    target: 0
+    action: 4
+    amount: 3
+    maxActivations: 0
+  - trigger: 2
+    target: 0
+    action: 4
+    amount: 1
+    maxActivations: 5
+  passiveStackGroup: cpu
+  passiveStackLimit: 1
   supportEffect: 0
   supportAmount: 0
   description: 

@@ -19,8 +19,11 @@ MonoBehaviour:
   health: 1
   speed: 0
   pierce: 0
-  componentPassive: 0
+  passiveName: 
   passiveDescription: 
+  passiveEffects: []
+  passiveStackGroup: 
+  passiveStackLimit: 0
   supportEffect: 5
   supportAmount: 2
-  description: Add 2 speed to a friendly component for the rest of the game.
+  description: Add 2 speed to a component.

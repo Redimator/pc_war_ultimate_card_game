@@ -30,12 +30,16 @@ public class PlayerCardSpawner : MonoBehaviour
         cardSlots != null && cardSlots.Length > 0 &&
         opponentDeckPoint != null && GetDeckPoint(cardSlots[0]) == opponentDeckPoint;
 
+    public bool IsInitialDealComplete { get; private set; }
+
     private void Start()
     {
         ResetCardPool();
 
         if (testOnStart)
             SpawnFiveCards();
+        else
+            IsInitialDealComplete = true;
     }
 
     private void ResetCardPool()
@@ -104,6 +108,11 @@ public class PlayerCardSpawner : MonoBehaviour
 
     private CardData GetRandomCard()
     {
+        return GetRandomCard(null);
+    }
+
+    private CardData GetRandomCard(CardData avoidCardData)
+    {
         if (remainingCards.Count == 0)
             ResetCardPool();
 
@@ -113,7 +122,16 @@ public class PlayerCardSpawner : MonoBehaviour
             return null;
         }
 
-        int index = Random.Range(0, remainingCards.Count);
+        List<int> eligibleIndices = new List<int>();
+        for (int i = 0; i < remainingCards.Count; i++)
+        {
+            if (remainingCards[i] != avoidCardData)
+                eligibleIndices.Add(i);
+        }
+
+        int index = eligibleIndices.Count > 0
+            ? eligibleIndices[Random.Range(0, eligibleIndices.Count)]
+            : Random.Range(0, remainingCards.Count);
         CardData data = remainingCards[index];
 
         remainingCards.RemoveAt(index);
@@ -151,102 +169,48 @@ public class PlayerCardSpawner : MonoBehaviour
         }
     }
 
-    /// <summary>Replaces every occupied hand card, favoring cards not in the current hand.</summary>
+    /// <summary>Draws one replacement card into an empty slot or over the rightmost card.</summary>
     public bool RerollHand()
     {
-        List<Transform> occupiedSlots = new List<Transform>();
-        List<CardData> currentHand = new List<CardData>();
-
-        foreach (Transform slot in cardSlots)
-        {
-            if (slot == null)
-                continue;
-
-            DraggableCard card = slot.GetComponentInChildren<DraggableCard>(true);
-            CardData data = GetCardData(card);
-            if (card == null || data == null)
-                continue;
-
-            occupiedSlots.Add(slot);
-            if (!currentHand.Contains(data))
-                currentHand.Add(data);
-            Destroy(card.gameObject);
-        }
-
-        if (occupiedSlots.Count == 0)
+        if (cardSlots == null || cardSlots.Length == 0)
             return false;
 
-        // Prefer cards outside the current hand so a reroll feels like a fresh draw.
-        List<CardData> drawPool = new List<CardData>();
-        List<CardData> fallbackPool = new List<CardData>();
-        AddCardsToPool(remainingCards, currentHand, drawPool);
-        AddCardsToPool(availableCards, currentHand, drawPool);
-        AddCardsToPool(currentHand, null, fallbackPool);
+        Transform targetSlot = FindEmptySlot();
+        DraggableCard cardToReplace = null;
 
-        remainingCards.Clear();
-
-        for (int i = 0; i < occupiedSlots.Count; i++)
+        if (targetSlot == null)
         {
-            if (drawPool.Count == 0)
+            for (int i = cardSlots.Length - 1; i >= 0; i--)
             {
-                if (fallbackPool.Count > 0)
-                {
-                    drawPool.AddRange(fallbackPool);
-                    fallbackPool.Clear();
-                }
-                else
-                {
-                    AddCardsToPool(availableCards, null, drawPool);
-                }
+                Transform slot = cardSlots[i];
+                if (slot == null)
+                    continue;
+
+                DraggableCard card =
+                    slot.GetComponentInChildren<DraggableCard>(true);
+                if (card == null)
+                    continue;
+
+                targetSlot = slot;
+                cardToReplace = card;
+                break;
             }
-
-            int index = Random.Range(0, drawPool.Count);
-            CardData replacement = drawPool[index];
-            drawPool.RemoveAt(index);
-            remainingCards.Remove(replacement);
-
-            Transform slot = occupiedSlots[i];
-            reservedSlots.Add(slot);
-            SpawnCardInstantly(slot, replacement);
         }
 
-        foreach (CardData remainingCard in drawPool)
-        {
-            if (remainingCard != null && !remainingCards.Contains(remainingCard))
-                remainingCards.Add(remainingCard);
-        }
-        foreach (CardData remainingCard in fallbackPool)
-        {
-            if (remainingCard != null && !remainingCards.Contains(remainingCard))
-                remainingCards.Add(remainingCard);
-        }
+        if (targetSlot == null)
+            return false;
+
+        CardData replacementData = GetRandomCard(GetCardData(cardToReplace));
+        if (replacementData == null)
+            return false;
+
+        if (cardToReplace != null)
+            Destroy(cardToReplace.gameObject);
+
+        reservedSlots.Add(targetSlot);
+        SpawnCardInstantly(targetSlot, replacementData);
 
         return true;
-    }
-
-    private static void AddCardsToPool(List<CardData> source, List<CardData> excluded, List<CardData> pool)
-    {
-        foreach (CardData data in source)
-        {
-            if (data == null || (excluded != null && excluded.Contains(data)) || pool.Contains(data))
-                continue;
-
-            pool.Add(data);
-        }
-    }
-
-    private static void AddCardsToPool(CardData[] source, List<CardData> excluded, List<CardData> pool)
-    {
-        if (source == null)
-            return;
-
-        foreach (CardData data in source)
-        {
-            if (data == null || (excluded != null && excluded.Contains(data)) || pool.Contains(data))
-                continue;
-
-            pool.Add(data);
-        }
     }
 
     private static CardData GetCardData(DraggableCard card)
@@ -259,6 +223,7 @@ public class PlayerCardSpawner : MonoBehaviour
 
     public void SpawnFiveCards()
     {
+        IsInitialDealComplete = false;
         StartCoroutine(DealCardsOneByOne());
     }
 
@@ -278,8 +243,15 @@ public class PlayerCardSpawner : MonoBehaviour
                 yield return new WaitForSeconds(dealDelay);
         }
 
+        // Wait for the last card's travel animation to finish before signaling
+        // that the opening hand is ready.
+        while (reservedSlots.Count > 0)
+            yield return null;
+
         if (playerHandHover != null)
             playerHandHover.EndDealing();
+
+        IsInitialDealComplete = true;
     }
 
     
