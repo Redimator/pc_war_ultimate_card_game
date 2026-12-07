@@ -141,21 +141,60 @@ public class PlayerCardSpawner : MonoBehaviour
 
     public void SpawnCard()
     {
-        Transform slot = FindEmptySlot();
+        DrawCardIntoEmptyHandSlot();
+    }
 
+    public bool HasEmptyHandSlot()
+    {
+        return FindEmptySlot() != null;
+    }
+
+    public bool DrawCardIntoEmptyHandSlot()
+    {
+        Transform slot = FindEmptySlot();
         if (slot == null)
-        {
-            Debug.LogWarning("No empty hand slots!");
-            return;
-        }
+            return false;
 
         CardData data = GetRandomCard();
-
         if (data == null)
-            return;
+            return false;
 
         reservedSlots.Add(slot);
         SpawnCardInstantly(slot, data);
+        return true;
+    }
+
+    public string[] GetHandCardLabels()
+    {
+        if (cardSlots == null)
+            return new string[0];
+
+        string[] labels = new string[cardSlots.Length];
+        for (int i = 0; i < cardSlots.Length; i++)
+        {
+            DraggableCard card = cardSlots[i] != null
+                ? cardSlots[i].GetComponentInChildren<DraggableCard>(true)
+                : null;
+            CardDisplay display = card != null
+                ? card.GetComponentInChildren<CardDisplay>(true)
+                : null;
+
+            if (display == null || display.Data == null)
+            {
+                labels[i] = string.Empty;
+            }
+            else if (display.Data.cardType == CardType.Component)
+            {
+                labels[i] =
+                    $"{display.Data.cardName}  •  STAR {display.StarLevel}";
+            }
+            else
+            {
+                labels[i] = display.Data.cardName;
+            }
+        }
+
+        return labels;
     }
 
     public void DrawCards(int count)
@@ -169,35 +208,20 @@ public class PlayerCardSpawner : MonoBehaviour
         }
     }
 
-    /// <summary>Draws one replacement card into an empty slot or over the rightmost card.</summary>
-    public bool RerollHand()
+    /// <summary>Replaces the selected occupied hand slot with a fresh card.</summary>
+    public bool RerollHand(int handSlotIndex)
     {
-        if (cardSlots == null || cardSlots.Length == 0)
+        if (cardSlots == null || handSlotIndex < 0 ||
+            handSlotIndex >= cardSlots.Length)
             return false;
 
-        Transform targetSlot = FindEmptySlot();
-        DraggableCard cardToReplace = null;
-
+        Transform targetSlot = cardSlots[handSlotIndex];
         if (targetSlot == null)
-        {
-            for (int i = cardSlots.Length - 1; i >= 0; i--)
-            {
-                Transform slot = cardSlots[i];
-                if (slot == null)
-                    continue;
+            return false;
 
-                DraggableCard card =
-                    slot.GetComponentInChildren<DraggableCard>(true);
-                if (card == null)
-                    continue;
-
-                targetSlot = slot;
-                cardToReplace = card;
-                break;
-            }
-        }
-
-        if (targetSlot == null)
+        DraggableCard cardToReplace =
+            targetSlot.GetComponentInChildren<DraggableCard>(true);
+        if (cardToReplace == null)
             return false;
 
         CardData replacementData = GetRandomCard(GetCardData(cardToReplace));
@@ -225,6 +249,15 @@ public class PlayerCardSpawner : MonoBehaviour
     {
         IsInitialDealComplete = false;
         StartCoroutine(DealCardsOneByOne());
+    }
+
+    public void ResetForNewMatch()
+    {
+        StopAllCoroutines();
+        reservedSlots.Clear();
+        ResetCardPool();
+        IsInitialDealComplete = false;
+        SpawnFiveCards();
     }
 
     private IEnumerator DealCardsOneByOne()

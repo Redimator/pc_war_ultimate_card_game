@@ -48,6 +48,11 @@ public class CardGameUI : MonoBehaviour
     [SerializeField] private GameObject noticePanel;
     [SerializeField] private TMP_Text noticeText;
 
+    [Header("Game Over")]
+    [SerializeField] private GameObject gameOverPanel;
+    [SerializeField] private TMP_Text gameOverText;
+    [SerializeField] private Button retryButton;
+
     [Header("Card Details Popup")]
     [SerializeField] private GameObject detailPanel;
     [SerializeField] private TMP_Text detailTitle;
@@ -59,6 +64,11 @@ public class CardGameUI : MonoBehaviour
     [Header("Player Tools")]
     [SerializeField] private Button rerollButton;
     [SerializeField] private TMP_Text rerollButtonLabel;
+    [Header("Reroll Selection Popup")]
+    [SerializeField] private GameObject rerollSelectionPanel;
+    [SerializeField] private TMP_Text rerollSelectionTitle;
+    [SerializeField] private Button[] rerollChoiceButtons = new Button[5];
+    [SerializeField] private Button cancelRerollSelectionButton;
     [SerializeField] private Button tutorialButton;
     [SerializeField] private GameObject tutorialPanel;
     [SerializeField] private TMP_Text tutorialBody;
@@ -81,7 +91,7 @@ public class CardGameUI : MonoBehaviour
 
     private void OnValidate()
     {
-        if (Application.isPlaying || detailPanel == null || buildingDetailTabs)
+        if (Application.isPlaying || buildingDetailTabs)
             return;
 
         UnityEditor.EditorApplication.delayCall += EnsureDetailTabsInScene;
@@ -89,24 +99,26 @@ public class CardGameUI : MonoBehaviour
 
     private void EnsureDetailTabsInScene()
     {
-        if (this == null || detailPanel == null || Application.isPlaying ||
-            buildingDetailTabs)
+        if (this == null || Application.isPlaying || buildingDetailTabs)
         {
             return;
         }
 
         buildingDetailTabs = true;
-        CreateDetailTabIfMissing("CardInfoTab", "INFO");
-        CreateDetailTabIfMissing("CardEffectsTab", "EFFECTS");
-        LayoutDetailContentForTabs();
-        SetDetailTabSelected(cardInfoTabButton, true);
-        SetDetailTabSelected(cardEffectsTabButton, false);
+        if (detailPanel != null)
+        {
+            CreateDetailTabIfMissing("CardInfoTab", "INFO");
+            CreateDetailTabIfMissing("CardEffectsTab", "EFFECTS");
+            LayoutDetailContentForTabs();
+            SetDetailTabSelected(cardInfoTabButton, true);
+            SetDetailTabSelected(cardEffectsTabButton, false);
+        }
+        EnsureRerollSelectionPanelInScene();
         buildingDetailTabs = false;
 
         UnityEditor.EditorUtility.SetDirty(this);
-        UnityEditor.EditorUtility.SetDirty(detailPanel);
         UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(
-            detailPanel.scene);
+            gameObject.scene);
     }
 
     private bool CreateDetailTabIfMissing(string tabName, string label)
@@ -123,6 +135,151 @@ public class CardGameUI : MonoBehaviour
 
         return true;
     }
+
+    private void EnsureRerollSelectionPanelInScene()
+    {
+        Transform existingPanel = transform.Find("RerollSelectionPanel");
+        if (rerollSelectionPanel == null && existingPanel != null)
+            rerollSelectionPanel = existingPanel.gameObject;
+
+        if (rerollSelectionPanel == null)
+        {
+            GameObject backdrop = new GameObject(
+                "RerollSelectionPanel",
+                typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            backdrop.layer = gameObject.layer;
+            backdrop.transform.SetParent(transform, false);
+            RectTransform backdropRect = backdrop.GetComponent<RectTransform>();
+            backdropRect.anchorMin = Vector2.zero;
+            backdropRect.anchorMax = Vector2.one;
+            backdropRect.offsetMin = Vector2.zero;
+            backdropRect.offsetMax = Vector2.zero;
+            Image backdropImage = backdrop.GetComponent<Image>();
+            backdropImage.color = new Color(0f, 0f, 0f, 0.62f);
+            backdropImage.raycastTarget = true;
+            rerollSelectionPanel = backdrop;
+        }
+
+        Transform frame = rerollSelectionPanel.transform.Find(
+            "RerollSelectionFrame");
+        if (frame == null)
+        {
+            GameObject frameObject = new GameObject(
+                "RerollSelectionFrame",
+                typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            frameObject.layer = gameObject.layer;
+            frameObject.transform.SetParent(rerollSelectionPanel.transform, false);
+            RectTransform frameRect = frameObject.GetComponent<RectTransform>();
+            frameRect.anchorMin = new Vector2(0.5f, 0.5f);
+            frameRect.anchorMax = new Vector2(0.5f, 0.5f);
+            frameRect.sizeDelta = new Vector2(470f, 500f);
+            Image frameImage = frameObject.GetComponent<Image>();
+            frameImage.color = new Color(0.075f, 0.09f, 0.13f, 0.98f);
+            frameImage.raycastTarget = true;
+            frame = frameObject.transform;
+        }
+
+        Transform titleTransform = frame.Find("Title");
+        if (titleTransform == null)
+        {
+            GameObject titleObject = new GameObject(
+                "Title",
+                typeof(RectTransform), typeof(CanvasRenderer),
+                typeof(TextMeshProUGUI));
+            titleObject.layer = gameObject.layer;
+            titleObject.transform.SetParent(frame, false);
+            RectTransform titleRect = titleObject.GetComponent<RectTransform>();
+            titleRect.anchorMin = new Vector2(0.5f, 0.5f);
+            titleRect.anchorMax = new Vector2(0.5f, 0.5f);
+            titleRect.sizeDelta = new Vector2(420f, 64f);
+            titleRect.anchoredPosition = new Vector2(0f, 204f);
+            TMP_Text title = titleObject.GetComponent<TMP_Text>();
+            title.font = TMP_Settings.defaultFontAsset;
+            title.text = "CHOOSE A CARD TO REPLACE";
+            title.fontSize = 22f;
+            title.fontStyle = FontStyles.Bold;
+            title.alignment = TextAlignmentOptions.Center;
+            title.color = Color.white;
+            title.raycastTarget = false;
+            rerollSelectionTitle = title;
+        }
+        else if (rerollSelectionTitle == null)
+        {
+            rerollSelectionTitle = titleTransform.GetComponent<TMP_Text>();
+        }
+
+        if (rerollChoiceButtons == null || rerollChoiceButtons.Length != 5)
+            rerollChoiceButtons = new Button[5];
+
+        for (int i = 0; i < rerollChoiceButtons.Length; i++)
+        {
+            string buttonName = $"RerollChoice{i + 1}";
+            Transform buttonTransform = frame.Find(buttonName);
+            if (rerollChoiceButtons[i] == null && buttonTransform != null)
+                rerollChoiceButtons[i] = buttonTransform.GetComponent<Button>();
+            if (rerollChoiceButtons[i] == null)
+                rerollChoiceButtons[i] = CreateRerollChoiceButton(
+                    frame, buttonName, 112f - i * 58f, "CARD NAME", 360f);
+        }
+
+        Transform cancelTransform = frame.Find("CancelRerollSelection");
+        if (cancelRerollSelectionButton == null && cancelTransform != null)
+            cancelRerollSelectionButton = cancelTransform.GetComponent<Button>();
+        if (cancelRerollSelectionButton == null)
+            cancelRerollSelectionButton = CreateRerollChoiceButton(
+                frame, "CancelRerollSelection", -211f, "CANCEL", 170f);
+
+        rerollSelectionPanel.SetActive(false);
+    }
+
+    private Button CreateRerollChoiceButton(
+        Transform parent,
+        string objectName,
+        float yPosition,
+        string label,
+        float width)
+    {
+        GameObject buttonObject = new GameObject(
+            objectName,
+            typeof(RectTransform), typeof(CanvasRenderer),
+            typeof(Image), typeof(Button));
+        buttonObject.layer = gameObject.layer;
+        buttonObject.transform.SetParent(parent, false);
+        RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
+        buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
+        buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
+        buttonRect.sizeDelta = new Vector2(width, 48f);
+        buttonRect.anchoredPosition = new Vector2(0f, yPosition);
+
+        Image image = buttonObject.GetComponent<Image>();
+        image.color = new Color(0.16f, 0.25f, 0.36f, 1f);
+        Button button = buttonObject.GetComponent<Button>();
+        button.targetGraphic = image;
+
+        GameObject labelObject = new GameObject(
+            "Label",
+            typeof(RectTransform), typeof(CanvasRenderer),
+            typeof(TextMeshProUGUI));
+        labelObject.layer = gameObject.layer;
+        labelObject.transform.SetParent(buttonObject.transform, false);
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = new Vector2(8f, 3f);
+        labelRect.offsetMax = new Vector2(-8f, -3f);
+
+        TMP_Text buttonLabel = labelObject.GetComponent<TMP_Text>();
+        buttonLabel.font = TMP_Settings.defaultFontAsset;
+        buttonLabel.text = label;
+        buttonLabel.fontSize = 18f;
+        buttonLabel.enableAutoSizing = true;
+        buttonLabel.fontSizeMin = 12f;
+        buttonLabel.fontSizeMax = 18f;
+        buttonLabel.alignment = TextAlignmentOptions.Center;
+        buttonLabel.color = Color.white;
+        buttonLabel.raycastTarget = false;
+        return button;
+    }
 #endif
 
     // ======================================================================
@@ -132,6 +289,7 @@ public class CardGameUI : MonoBehaviour
     private void LateUpdate()
     {
         KeepTutorialOnTop();
+        KeepRerollSelectionOnTop();
     }
 
     public void Initialize(BattleTurnManager turnManager)
@@ -143,8 +301,24 @@ public class CardGameUI : MonoBehaviour
         if (turnManager != null)
         {
             BindButton(endTurnButton, turnManager.EndPlayerTurn);
-            BindButton(rerollButton, turnManager.RerollHand);
+            BindButton(rerollButton, turnManager.BeginReroll);
+            BindButton(retryButton, turnManager.RestartMatch);
             maximumRerolls = turnManager.MaximumRerolls;
+
+            if (rerollChoiceButtons != null)
+            {
+                for (int i = 0; i < rerollChoiceButtons.Length; i++)
+                {
+                    int slotIndex = i;
+                    BindButton(
+                        rerollChoiceButtons[i],
+                        () => turnManager.SelectRerollCard(slotIndex));
+                }
+            }
+
+            BindButton(
+                cancelRerollSelectionButton,
+                turnManager.CancelRerollSelection);
         }
 
         EnsureDetailTabs();
@@ -170,6 +344,8 @@ public class CardGameUI : MonoBehaviour
         }
 
         SetActive(noticePanel, false);
+        HideRerollSelection();
+        HideGameOver();
         HideCardDetails();
 
         // Keep the board interactive when a match starts. Players can open
@@ -278,6 +454,114 @@ public class CardGameUI : MonoBehaviour
         noticeText.color = color;
         SetActive(noticePanel, true);
         noticePanel.transform.SetAsLastSibling();
+    }
+
+    public void ShowGameOver(string message, Color color)
+    {
+        if (gameOverPanel == null || gameOverText == null)
+        {
+            ShowPersistentNotice(message, color);
+            return;
+        }
+
+        if (noticeCoroutine != null)
+        {
+            StopCoroutine(noticeCoroutine);
+            noticeCoroutine = null;
+        }
+
+        SetActive(noticePanel, false);
+        HideCardDetails();
+        HideTutorial();
+        gameOverText.text = message;
+        gameOverText.color = color;
+        SetActive(gameOverPanel, true);
+        Image panelImage = gameOverPanel.GetComponent<Image>();
+        if (panelImage != null)
+            panelImage.raycastTarget = true;
+        gameOverPanel.transform.SetAsLastSibling();
+    }
+
+    public void HideGameOver()
+    {
+        if (gameOverPanel == null)
+            return;
+
+        SetActive(gameOverPanel, false);
+        Image panelImage = gameOverPanel.GetComponent<Image>();
+        if (panelImage != null)
+            panelImage.raycastTarget = false;
+    }
+
+    public void ResetForNewMatch()
+    {
+        if (noticeCoroutine != null)
+        {
+            StopCoroutine(noticeCoroutine);
+            noticeCoroutine = null;
+        }
+
+        SetActive(noticePanel, false);
+        HideRerollSelection();
+        HideGameOver();
+        HideCardDetails();
+        HideTutorial();
+        SetCanEndTurn(false);
+    }
+
+    public bool ShowRerollSelection(string[] cardLabels)
+    {
+        if (rerollSelectionPanel == null || rerollSelectionTitle == null ||
+            rerollChoiceButtons == null || cardLabels == null)
+        {
+            return false;
+        }
+
+        SetActive(noticePanel, false);
+        HideCardDetails();
+        HideTutorial();
+        rerollSelectionTitle.text = "CHOOSE A CARD TO REPLACE";
+        int visibleChoices = Mathf.Min(
+            rerollChoiceButtons.Length, cardLabels.Length);
+
+        for (int i = 0; i < rerollChoiceButtons.Length; i++)
+        {
+            Button choice = rerollChoiceButtons[i];
+            if (choice == null)
+                continue;
+
+            bool hasCard = i < visibleChoices &&
+                !string.IsNullOrWhiteSpace(cardLabels[i]);
+            SetActive(choice.gameObject, hasCard);
+            TMP_Text label = choice.GetComponentInChildren<TMP_Text>(true);
+            if (label != null && hasCard)
+                label.text = cardLabels[i];
+        }
+
+        SetActive(rerollSelectionPanel, true);
+        rerollSelectionPanel.transform.SetAsLastSibling();
+        return true;
+    }
+
+    public void HideRerollSelection()
+    {
+        SetActive(rerollSelectionPanel, false);
+    }
+
+    private void KeepRerollSelectionOnTop()
+    {
+        if (rerollSelectionPanel == null ||
+            !rerollSelectionPanel.activeInHierarchy)
+        {
+            return;
+        }
+
+        Transform panel = rerollSelectionPanel.transform;
+        if (panel.parent != null && panel.GetSiblingIndex() !=
+            panel.parent.childCount - 1)
+        {
+            panel.SetAsLastSibling();
+        }
     }
 
     private IEnumerator HideNoticeAfter(float seconds)

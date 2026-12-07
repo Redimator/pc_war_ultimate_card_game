@@ -90,6 +90,10 @@ public class BattleTurnManager : MonoBehaviour
     [Tooltip("Pause between resolving one lane and moving to the next.")]
     [SerializeField, Min(0f)] private float laneTransitionDelay = 0.45f;
 
+    [Header("Testing")]
+    [Tooltip("When enabled, the opponent is defeated after the opening deal so you can preview the Game Over screen.")]
+    [SerializeField] private bool forceGameOverForTesting;
+
     public static BattleTurnManager Instance { get; private set; }
 
     public bool IsPlayerTurn { get; private set; } = true;
@@ -97,7 +101,7 @@ public class BattleTurnManager : MonoBehaviour
 
     public bool CanPlayerAct =>
         IsPlayerTurn && !waitingForOpponent &&
-        !waitingForOpeningDeal && !IsGameOver;
+        !waitingForOpeningDeal && !waitingForRerollSelection && !IsGameOver;
 
     public int PlayerMotherboardHealth { get; private set; }
     public int OpponentMotherboardHealth { get; private set; }
@@ -118,6 +122,7 @@ public class BattleTurnManager : MonoBehaviour
     private int rerollsRemaining;
     private bool waitingForOpponent;
     private bool waitingForOpeningDeal;
+    private bool waitingForRerollSelection;
 
     private bool HasComponentPlaysLeft =>
         playerComponentPlays < componentPlaysPerTurn;
@@ -188,10 +193,52 @@ public class BattleTurnManager : MonoBehaviour
 
     private void InitializeBattleState()
     {
+        IsGameOver = false;
+        IsPlayerTurn = true;
+        waitingForOpponent = false;
+        waitingForRerollSelection = false;
+        playerComponentPlays = 0;
+        playerSupportPlays = 0;
         rerollsRemaining = MaximumRerolls;
         PlayerMotherboardHealth = startingMotherboardHealth;
         OpponentMotherboardHealth = startingMotherboardHealth;
         waitingForOpeningDeal = true;
+    }
+
+    public void RestartMatch()
+    {
+        if (!IsGameOver)
+            return;
+
+        StartCoroutine(RestartMatchAfterClearingCards());
+    }
+
+    private IEnumerator RestartMatchAfterClearingCards()
+    {
+        DraggableCard[] cards =
+            FindObjectsByType<DraggableCard>(FindObjectsSortMode.None);
+        foreach (DraggableCard card in cards)
+        {
+            if (card != null)
+                Destroy(card.gameObject);
+        }
+
+        cardsWithDeploymentAuras.Clear();
+        gameUI?.ResetForNewMatch();
+
+        // Let Unity finish destroying the old cards before checking hand slots.
+        yield return null;
+
+        InitializeBattleState();
+        UpdateMotherboardHealthUI();
+        RefreshRerollUI();
+
+        if (playerSpawner != null)
+            playerSpawner.ResetForNewMatch();
+        if (opponentSpawner != null)
+            opponentSpawner.ResetForNewMatch();
+
+        StartCoroutine(ShowPlayerTurnNoticeAfterOpeningDeal());
     }
 
     private void InitializeSceneUI()
@@ -222,6 +269,14 @@ public class BattleTurnManager : MonoBehaviour
         }
 
         waitingForOpeningDeal = false;
+        if (forceGameOverForTesting)
+        {
+            OpponentMotherboardHealth = 0;
+            UpdateMotherboardHealthUI();
+            CheckForGameOver();
+            yield break;
+        }
+
         gameUI?.SetCanEndTurn(CanPlayerAct);
         RefreshRerollUI();
         ShowPlayerTurnNotice();
@@ -329,10 +384,27 @@ public class BattleTurnManager : MonoBehaviour
         DraggableCard cardFromHand,
         DraggableCard deployedCard)
     {
-        CardDisplay source = GetCardDisplay(cardFromHand);
-        CardDisplay target = GetCardDisplay(deployedCard);
+        return TryUpgradeComponent(cardFromHand, deployedCard, true);
+    }
 
-        if (!CanPlayerAct || !HasComponentPlaysLeft || source == null ||
+    /// <summary>Merges matching component cards while both are in the hand.</summary>
+    public bool TryUpgradeHandComponent(
+        DraggableCard cardFromHand,
+        DraggableCard handTarget)
+    {
+        return TryUpgradeComponent(cardFromHand, handTarget, false);
+    }
+
+    private bool TryUpgradeComponent(
+        DraggableCard cardFromHand,
+        DraggableCard targetCard,
+        bool spendsComponentPlay)
+    {
+        CardDisplay source = GetCardDisplay(cardFromHand);
+        CardDisplay target = GetCardDisplay(targetCard);
+
+        if (!CanPlayerAct ||
+            (spendsComponentPlay && !HasComponentPlaysLeft) || source == null ||
             target == null || source.Data == null || source.Data != target.Data ||
             source.Data.cardType != CardType.Component)
         {
@@ -360,7 +432,9 @@ public class BattleTurnManager : MonoBehaviour
         if (!target.TryUpgradeStarLevel())
             return false;
 
-        playerComponentPlays++;
+        if (spendsComponentPlay)
+            playerComponentPlays++;
+
         Destroy(cardFromHand.gameObject);
         RefreshDeploymentPassives();
         string upgradedCardName = string.IsNullOrWhiteSpace(target.Data.cardName)
@@ -774,7 +848,7 @@ public class BattleTurnManager : MonoBehaviour
     // Player actions
     // ======================================================================
 
-    public void RerollHand()
+    public void BeginReroll()
     {
         if (!CanPlayerAct ||
             rerollsRemaining <= 0 ||
@@ -783,16 +857,64 @@ public class BattleTurnManager : MonoBehaviour
             return;
         }
 
-        if (!playerSpawner.RerollHand())
+        if (playerSpawner.HasEmptyHandSlot())
         {
-            gameUI?.ShowNotice(
-                "NO CARDS TO REROLL",
-                Color.white,
-                ShortNoticeDuration);
+            if (!playerSpawner.DrawCardIntoEmptyHandSlot())
+            {
+                gameUI?.ShowNotice(
+                    "NO CARD COULD BE DRAWN",
+                    Color.white,
+                    ShortNoticeDuration);
+                return;
+            }
 
+            SpendRerollCharge();
             return;
         }
 
+        waitingForRerollSelection = true;
+        if (gameUI == null ||
+            !gameUI.ShowRerollSelection(playerSpawner.GetHandCardLabels()))
+        {
+            waitingForRerollSelection = false;
+            Debug.LogWarning("Reroll selection popup is not assigned in the scene.");
+            return;
+        }
+
+        gameUI.SetCanEndTurn(false);
+    }
+
+    public void SelectRerollCard(int handSlotIndex)
+    {
+        if (!waitingForRerollSelection || IsGameOver ||
+            !IsPlayerTurn || waitingForOpponent || waitingForOpeningDeal ||
+            playerSpawner == null)
+        {
+            return;
+        }
+
+        if (!playerSpawner.RerollHand(handSlotIndex))
+            return;
+
+        waitingForRerollSelection = false;
+        gameUI?.HideRerollSelection();
+        gameUI?.SetCanEndTurn(CanPlayerAct);
+        SpendRerollCharge();
+    }
+
+    public void CancelRerollSelection()
+    {
+        if (!waitingForRerollSelection)
+            return;
+
+        waitingForRerollSelection = false;
+        gameUI?.HideRerollSelection();
+        gameUI?.SetCanEndTurn(CanPlayerAct);
+        RefreshRerollUI();
+    }
+
+    private void SpendRerollCharge()
+    {
         rerollsRemaining--;
         RefreshRerollUI();
 
@@ -1439,19 +1561,19 @@ public class BattleTurnManager : MonoBehaviour
         if (playerDefeated && opponentDefeated)
         {
             ShowGameOverNotice(
-                "DRAW — BOTH MOTHERBOARDS DESTROYED",
+                "Draw",
                 Color.white);
         }
         else if (opponentDefeated)
         {
             ShowGameOverNotice(
-                "VICTORY — OPPONENT MOTHERBOARD DESTROYED",
+                "Victory",
                 PlayerTurnColor);
         }
         else
         {
             ShowGameOverNotice(
-                "DEFEAT — YOUR MOTHERBOARD WAS DESTROYED",
+                "Defeat",
                 DefeatColor);
         }
     }
@@ -1481,7 +1603,7 @@ public class BattleTurnManager : MonoBehaviour
 
     private void ShowGameOverNotice(string message, Color color)
     {
-        gameUI?.ShowPersistentNotice(message, color);
+        gameUI?.ShowGameOver(message, color);
     }
 
     // ======================================================================

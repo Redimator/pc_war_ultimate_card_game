@@ -1,4 +1,5 @@
 
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -13,8 +14,16 @@ public class DraggableCard : MonoBehaviour,
     [HideInInspector] public Transform parentAfterDrag;
 
     private RectTransform rect;
+    private readonly List<GraphicRaycastState> graphicRaycastStates =
+        new List<GraphicRaycastState>();
     private bool isDragging;
     private Transform originalParent;
+
+    private struct GraphicRaycastState
+    {
+        public Graphic graphic;
+        public bool wasRaycastTarget;
+    }
 
     private void Awake()
     {
@@ -54,8 +63,7 @@ public class DraggableCard : MonoBehaviour,
         transform.SetParent(transform.root);
         transform.SetAsLastSibling();
 
-        if (cardImage != null)
-            cardImage.raycastTarget = false;
+        SetCardRaycastTargets(false);
     }
 
     public void OnDrag(PointerEventData eventData)
@@ -75,8 +83,7 @@ public class DraggableCard : MonoBehaviour,
         transform.SetParent(destination, false);
         rect.anchoredPosition = Vector2.zero;
 
-        if (cardImage != null)
-            cardImage.raycastTarget = true;
+        SetCardRaycastTargets(true);
 
         GetComponentInChildren<CardHover>()?.StopDragging();
 
@@ -93,6 +100,62 @@ public class DraggableCard : MonoBehaviour,
                 this, destinationSlot, originalParent);
         }
 
+        originalParent = null;
+    }
+
+    private void SetCardRaycastTargets(bool restoreOriginalSettings)
+    {
+        if (!restoreOriginalSettings)
+        {
+            graphicRaycastStates.Clear();
+            Graphic[] graphics = GetComponentsInChildren<Graphic>(true);
+            foreach (Graphic graphic in graphics)
+            {
+                if (graphic == null)
+                    continue;
+
+                graphicRaycastStates.Add(new GraphicRaycastState
+                {
+                    graphic = graphic,
+                    wasRaycastTarget = graphic.raycastTarget
+                });
+                graphic.raycastTarget = false;
+            }
+
+            // Some card prefabs assign the input image outside the visible
+            // card hierarchy. Keep that reference disabled during the drag too.
+            if (cardImage != null &&
+                System.Array.IndexOf(graphics, cardImage) < 0)
+            {
+                graphicRaycastStates.Add(new GraphicRaycastState
+                {
+                    graphic = cardImage,
+                    wasRaycastTarget = cardImage.raycastTarget
+                });
+                cardImage.raycastTarget = false;
+            }
+
+            return;
+        }
+
+        foreach (GraphicRaycastState state in graphicRaycastStates)
+        {
+            if (state.graphic != null)
+                state.graphic.raycastTarget = state.wasRaycastTarget;
+        }
+
+        graphicRaycastStates.Clear();
+    }
+
+    private void OnDisable()
+    {
+        if (graphicRaycastStates.Count > 0)
+            SetCardRaycastTargets(true);
+
+        if (isDragging)
+            CardDragState.IsDragging = false;
+
+        isDragging = false;
         originalParent = null;
     }
 

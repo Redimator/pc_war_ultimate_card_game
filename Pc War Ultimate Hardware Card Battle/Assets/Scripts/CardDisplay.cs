@@ -428,12 +428,9 @@ public class CardDisplay : MonoBehaviour
             CurrentHealth - (amount - absorbedByShield));
         int healthDamage = healthBeforeDamage - CurrentHealth;
 
-        if (healthDamage > 0)
-            ShowFloatingFeedback($"-{healthDamage} HP", damageTextColor);
-
-        if (absorbedByShield > 0)
-            ShowFloatingFeedback(
-                $"-{absorbedByShield} SHIELD", shieldTextColor);
+        int totalDamageTaken = healthDamage + absorbedByShield;
+        if (totalDamageTaken > 0)
+            ShowFloatingFeedback($"-{totalDamageTaken}", damageTextColor);
 
         if (attacker != null)
             TriggerPassiveEffects(PassiveTrigger.WhenHit, attacker, friendlyCards);

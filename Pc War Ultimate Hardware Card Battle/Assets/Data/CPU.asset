@@ -14,11 +14,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CardData
   cardName: CPU
   cardType: 0
+  brand: 0
   attack: 5
   defense: 3
   health: 10
   speed: 2
   pierce: 2
+  starAttackGain: 1
+  starDefenseGain: 1
+  starHealthGain: 2
+  starSpeedGain: 0
+  starPierceGain: 0
   passiveName: Full-Powered CPU
   passiveDescription: "Self Overclock: \nGains 5 attack and 3 speed. \nPierce Through: \nGains 3 pierce. Additionally, Gains 1 pierce for every attack it deals to an opponent, max 5 stacks. "
   passiveEffects:

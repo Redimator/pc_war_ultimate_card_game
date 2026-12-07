@@ -112,8 +112,22 @@ public class CardSlot : MonoBehaviour, IDropHandler
             if (otherCard != null && otherCard != card)
             {
                 CardSlot sourceSlot = oldSlot.GetComponent<CardSlot>();
+                bool cameFromPlayerHand = sourceSlot != null && manager != null &&
+                    sourceSlot.isPlayerSlot &&
+                    !manager.IsPlayerBattleSlot(sourceSlot.transform);
                 bool cameFromBattle = sourceSlot != null && manager != null &&
                     manager.IsPlayerBattleSlot(sourceSlot.transform);
+
+                // Matching components can merge directly in the hand before
+                // either copy is played into a battle lane.
+                if (cameFromPlayerHand && droppedData != null &&
+                    droppedData.cardType == CardType.Component &&
+                    GetCardData(otherCard) == droppedData)
+                {
+                    card.parentAfterDrag = oldSlot;
+                    manager.TryUpgradeHandComponent(card, otherCard);
+                    return;
+                }
 
                 // Returning a deployed component into an occupied hand slot
                 // puts that hand component onto the vacated lane. Keep this
